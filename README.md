@@ -579,6 +579,17 @@ de copyright doivent être conservés, et le code source de toute version distri
 disposition des utilisateurs. Voir [NOTICE_XTREMWHEEL.md](NOTICE_XTREMWHEEL.md) et
 [MIGRATION.md](MIGRATION.md).
 
+**Code source de cette version** : https://github.com/xtremtrottcustoms-crypto/xtremwheel-euc
+(centralisé dans `utils/AppLinks.kt` : code source, bugs, FAQ, confidentialité, licence ; le projet
+d'origine reste crédité via `UPSTREAM_URL`). À chaque nouvel APK publié, mettez à jour le dépôt
+avec le code correspondant.
+
+Dans l'appli (*Paramètres › À propos*) : liens « Code source » et « Projet d'origine : WheelLog »,
+texte intégral de la GPL v3 embarqué (`app/src/main/assets/LICENSE.txt`, lisible hors ligne) et
+mention légale (copyrights, absence de garantie). La fenêtre d'acceptation du premier lancement
+renvoie vers [PRIVACY.md](PRIVACY.md) et la licence. Les clés de signature (`keystore.properties`,
+`*.jks`) sont exclues par `.gitignore`.
+
 Bibliothèques tierces de l'installation sans fil de l'app montre :
 [libadb-android](https://github.com/MuntashirAkon/libadb-android) (GPL-3.0-or-later ou Apache-2.0),
 [Conscrypt](https://github.com/google/conscrypt) (Apache-2.0, TLS 1.3) et
