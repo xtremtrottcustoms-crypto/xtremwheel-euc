@@ -1,0 +1,106 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+}
+
+android {
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.xtremwheel.euc"
+        minSdkVersion 24
+        targetSdk 35
+        // À augmenter à chaque changement de l'app montre : le téléphone compare ce numéro
+        // avec celui de la montre pour proposer la mise à jour.
+        versionCode 7
+        versionName "1.0.6"
+        multiDexEnabled true
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('../debug.keystore')
+        }
+    }
+
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            // ".dev" et non ".debug" : le lanceur ZTE/Nubia MiFavor garde à vie une ancienne icône
+            // (WheelLog) pour le paquet com.xtremwheel.euc.debug, même après désinstallation.
+            // Même suffixe sur le téléphone et la montre (Data Layer Wear OS).
+            applicationIdSuffix ".dev"
+        }
+    }
+    buildFeatures {
+        viewBinding true
+        //noinspection DataBindingWithoutKapt
+        dataBinding true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_17.toString()
+    }
+    lint {
+        abortOnError false
+    }
+    namespace 'com.xtremwheel.euc'
+}
+
+// Signature de release commune avec l'app téléphone (keystore.properties à la racine).
+apply from: '../signing.gradle'
+
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+    implementation "androidx.core:core-ktx:$core_ktx_version"
+    implementation "androidx.appcompat:appcompat:$appcompact_version"
+    implementation "com.google.android.material:material:$material_version"
+    implementation 'com.google.android.support:wearable:2.9.0'
+    implementation 'com.google.android.gms:play-services-wearable:19.0.0'
+    // Écran Trace (localisation fournie par Wear OS)
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
+    implementation 'androidx.wear:wear:1.3.0'
+    implementation project(path: ':shared')
+    testImplementation 'junit:junit:4.13.2'
+    compileOnly 'com.google.android.wearable:wearable:2.9.0'
+    // coroutines
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+}
+// --- Jamais d'APK montre « test uniquement » ----------------------------------------------------
+// Android Studio (bouton Run) ajoute -Pandroid.injected.testOnly=true : l'APK montre serait marqué
+// android:testOnly et la montre le REFUSERAIT (INSTALL_FAILED_TEST_ONLY), par l'assistant sans fil
+// comme par Bluetooth. On retire l'attribut du manifeste fusionné (API officielle des artefacts).
+abstract class StripTestOnlyTask extends DefaultTask {
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getMergedManifest()
+
+    @OutputFile
+    abstract RegularFileProperty getUpdatedManifest()
+
+    @TaskAction
+    void strip() {
+        def text = mergedManifest.get().asFile.getText('UTF-8')
+        text = text.replaceAll(/\s+android:testOnly="true"/, '')
+        updatedManifest.get().asFile.write(text, 'UTF-8')
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def name = variant.name.substring(0, 1).toUpperCase() + variant.name.substring(1)
+        def strip = tasks.register("stripTestOnly${name}", StripTestOnlyTask)
+        variant.artifacts.use(strip)
+            .wiredWithFiles({ it.mergedManifest }, { it.updatedManifest })
+            .toTransform(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST.INSTANCE)
+    }
+}

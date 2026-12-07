@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Xtremwheel EUC : base dégradé nuit -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#070C16"
+                android:centerColor="#0F1F3A"
+                android:endColor="#0B3A4A"
+                android:type="linear" />
+        </shape>
+    </item>
+    <!-- halo cyan en haut à gauche -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0%"
+                android:centerY="0%"
+                android:gradientRadius="700"
+                android:startColor="#3300D4F5"
+                android:endColor="#0000D4F5"
+                android:type="radial" />
+        </shape>
+    </item>
+    <!-- halo magenta en bas à droite -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="100%"
+                android:centerY="100%"
+                android:gradientRadius="650"
+                android:startColor="#22FF4D6D"
+                android:endColor="#00FF4D6D"
+                android:type="radial" />
+        </shape>
+    </item>
+    <!-- filigrane : logo X Xtremwheel -->
+    <item
+        android:width="300dp"
+        android:height="228dp"
+        android:gravity="center">
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/x_watermark" />
+    </item>
+</layer-list>

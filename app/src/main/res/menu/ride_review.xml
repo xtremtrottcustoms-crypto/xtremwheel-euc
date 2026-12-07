@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_track_color"
+        android:icon="@drawable/ic_palette_24"
+        android:title="@string/ride_color_title"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_share_image"
+        android:icon="@drawable/ic_baseline_share_24"
+        android:title="@string/ride_share_image"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_export"
+        android:title="@string/ride_export"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_open_log"
+        android:title="@string/ride_open_log"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_rename"
+        android:title="@string/ride_rename"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_delete"
+        android:title="@string/ride_delete"
+        app:showAsAction="never" />
+</menu>

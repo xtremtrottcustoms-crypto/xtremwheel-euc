@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="logs" path="Download/XtremwheelEUC/" />
+    <external-path name="logs_wheellog" path="Download/WheelLog/" />
+    <external-path name="logs_old" path="Download/WheelLog Logs/" />
+    <files-path name="files" path="." />
+    <cache-path name="gpx" path="gpx/" />
+    <cache-path name="share" path="share/" />
+    <cache-path name="wear" path="wear/" />
+</paths>

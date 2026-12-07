@@ -1,0 +1,16 @@
+<resources>
+    <!-- This string is used for all devices. -->
+    <string name="wear_update_title">Mise à jour</string>
+    <string name="wear_update_ready">Nouvelle version %1$s reçue du téléphone.</string>
+    <string name="wear_update_install">Installer</string>
+    <string name="wear_update_later">Plus tard</string>
+    <string name="wear_update_allow">Autorisez Xtremwheel à installer des applis, puis revenez ici.</string>
+    <string name="wear_update_failed">Installation impossible : %1$s</string>
+    <string name="wear_update_receiving">Réception de la mise à jour…</string>
+    <string name="trace_need_permission">Touchez pour autoriser\nla localisation</string>
+    <string name="trace_searching">Recherche du signal GPS…</string>
+    <string name="trace_signal_lost">Signal GPS perdu</string>
+    <string name="trace_cleared">Trace effacée</string>
+    <string name="voice_prompt">Commande ou question ?</string>
+    <string name="voice_nothing_heard">Rien entendu</string>
+</resources>

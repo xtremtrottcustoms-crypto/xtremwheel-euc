@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <drawable name="notification_icon_bg">#000</drawable>
+
+    <color name="primary">#0F1B30</color>
+    <color name="primary_dark">#0B1220</color> // цвета внизу, для алертов
+    <color name="primary_light">#7FDBFF</color>
+    <color name="accent">#00C2E0</color>
+    <color name="primary_text">#0B1220</color>
+    <color name="secondary_text">#6B7A90</color>
+    <color name="icons">#FFFFFF</color>
+    <color name="divider">#2A3A55</color>
+    <color name="background">#12203A</color>
+    <color name="navigation_bar">#0B1220</color>
+    <color name="wheelview_text">#B3E6F2FF</color>
+    <color name="wheelview_block">#000000</color>
+    <color name="wheelview_textblocks">#FFFFFF</color>
+    <color name="wheelview_versiontext">#32000000</color>
+    <color name="wheelview_speed_text">#FFFFFF</color>
+    <color name="wheelview_main_positive_dial">#FF4D6D</color>
+    <color name="wheelview_main_negative_dial">#00E5A0</color>
+    <color name="wheelview_battery_dial">#00E5A0</color>
+    <color name="wheelview_battery_low_dial">#FFC53D</color>
+    <color name="wheelview_temperature_dial">#4DD8FF</color>
+    <color name="wheelview_arc_dim">#26FFFFFF</color>
+    <color name="alert_bg">#F4F6FA</color>
+    <color name="alert_button_text">#FFFFFF</color>
+    <color name="alert_button_bg">#33FFFFFF</color>
+    <color name="settings_bg">#0E1626</color>
+    <color name="splash_status_bar">#0B1220</color>
+
+    <color name="stats_speed">#00E5A0</color>
+    <color name="stats_battery">#4DA3FF</color>
+    <color name="stats_temp">#FF4D6D</color>
+    <color name="stats_voltage">#27F2D0</color>
+    <color name="stats_current">#FF6FB5</color>
+    <color name="stats_power">#FFC53D</color>
+    <color name="stats_pwm">#9AA7BD</color>
+</resources>

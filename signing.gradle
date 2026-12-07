@@ -1,0 +1,27 @@
+// Signature de release commune au téléphone et à la montre.
+//
+// Les deux applis doivent avoir le même applicationId ET la même signature : sinon la montre
+// refuse la mise à jour et le Data Layer Wear OS ne les relie pas. Créez à la racine du projet
+// un fichier keystore.properties (jamais publié) :
+//   storeFile=/chemin/vers/ma-cle.jks
+//   storePassword=...
+//   keyAlias=...
+//   keyPassword=...
+// Sans ce fichier, les APK de release ne sont pas signés (et l'APK montre n'est pas embarqué
+// dans le téléphone). Les versions debug utilisent toutes les deux debug.keystore.
+def keystoreFile = rootProject.file('keystore.properties')
+if (keystoreFile.exists()) {
+    def props = new Properties()
+    keystoreFile.withInputStream { props.load(it) }
+    android {
+        signingConfigs {
+            release {
+                storeFile rootProject.file(props.getProperty('storeFile'))
+                storePassword props.getProperty('storePassword')
+                keyAlias props.getProperty('keyAlias')
+                keyPassword props.getProperty('keyPassword')
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+}

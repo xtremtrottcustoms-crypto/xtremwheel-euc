@@ -1,0 +1,238 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+    id 'com.google.devtools.ksp'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+repositories {
+    mavenCentral()
+    google()
+}
+
+android {
+    compileSdk 35
+
+    signingConfigs {
+        debug {
+            storeFile file('../debug.keystore')
+        }
+    }
+
+    defaultConfig {
+        applicationId "com.xtremwheel.euc"
+        minSdk 21
+        targetSdk 35
+        versionCode 2
+        versionName "1.0.1"
+        buildConfigField 'String', 'BUILD_TIME', "\"" + new Date().format('HH:mm dd.MM.yyyy') + "\""
+        buildConfigField 'String', 'BUILD_DATE', "\"" + new Date().format('dd.MM.yyyy') + "\""
+        vectorDrawables.useSupportLibrary = true
+        multiDexEnabled true
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += [
+                        "room.schemaLocation":"$projectDir/schemas".toString(),
+                        "room.incremental":"true",
+                        "room.expandProjection":"true"]
+            }
+        }
+        ksp {
+            arg("room.schemaLocation", "$projectDir/schemas")
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            // ".dev" et non ".debug" : le lanceur ZTE/Nubia MiFavor garde à vie une ancienne icône
+            // (WheelLog) pour le paquet com.xtremwheel.euc.debug, même après désinstallation.
+            // Même suffixe sur le téléphone et la montre (Data Layer Wear OS).
+            applicationIdSuffix ".dev"
+
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+    buildTypes.configureEach { buildType ->
+        // private properties
+        def props = new Properties()
+        def propsPath =  "../local.properties"
+        if (file(propsPath).exists()) {
+            file(propsPath).withInputStream {
+                stream -> props.load(stream)
+            }
+        }
+        def ec_token = System.getProperty("ec_accessToken") ?: props.getProperty('ec_accessToken') ?: ""
+        buildType.buildConfigField 'String', 'ec_accessToken', "\"" + ec_token + "\""
+        def metrica_api = System.getProperty("metrica_api") ?: props.getProperty('metrica_api') ?: ""
+        buildType.buildConfigField 'String', 'metrica_api', "\"" + metrica_api + "\""
+    }
+    buildFeatures {
+        viewBinding true
+        compose true
+        buildConfig true
+    }
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.3"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            returnDefaultValues = true
+        }
+        unitTests.all {
+            jvmArgs '-Xmx2g'
+        }
+    }
+    packagingOptions {
+        jniLibs {
+            excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+        resources {
+            excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/ASL2.0', 'META-INF/*.kotlin_module']
+        }
+    }
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_17.toString()
+    }
+    lint {
+        abortOnError false
+        disable 'ComposableNaming'
+    }
+    namespace 'com.xtremwheel.euc'
+}
+
+dependencies {
+    implementation project(path: ':shared')
+    // compose
+    implementation "androidx.compose.foundation:foundation:$compose_version"
+    implementation "androidx.compose.runtime:runtime:$compose_version"
+    implementation "androidx.compose.runtime:runtime-livedata:$compose_version"
+    implementation "androidx.compose.ui:ui:$compose_version"
+    implementation "androidx.compose.ui:ui-tooling:$compose_version"
+    implementation 'androidx.compose.material3:material3:1.4.0'
+    implementation 'androidx.navigation:navigation-compose:2.9.5'
+    implementation "androidx.compose.material:material-icons-extended:1.7.8"
+    // ViewModel
+    implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:$lifecycle_version"
+    // ViewModel utilities for Compose
+    implementation "androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycle_version"
+    // Lifecycles only (without ViewModel or LiveData)
+    implementation "androidx.lifecycle:lifecycle-runtime-ktx:$lifecycle_version"
+    // database
+    implementation "androidx.room:room-runtime:$room_version"
+    ksp "androidx.room:room-compiler:$room_version"
+    implementation "androidx.room:room-ktx:$room_version"
+    // bluetooth
+    implementation 'com.github.weliem:blessed-android:2.4.1'
+    // samsung and garmin libs
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation 'com.garmin.connectiq:ciq-companion-app-sdk:2.3.0@aar'
+    // pebble
+    implementation 'com.getpebble:pebblekit:4.0.1'
+    // wearOs
+    implementation 'com.google.android.gms:play-services-wearable:19.0.0'
+    // Installation de l'app montre par débogage sans fil (ADB) : association par code, TLS.
+    // libadb-android : GPL-3.0-or-later OU Apache-2.0 ; Conscrypt : Apache-2.0 ;
+    // BouncyCastle (certificat de l'appareil) : licence MIT.
+    implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
+    implementation 'org.conscrypt:conscrypt-android:2.5.3'
+    implementation 'org.bouncycastle:bcpkix-jdk15to18:1.81'
+    // common
+    implementation "androidx.core:core-ktx:$core_ktx_version"
+    implementation "androidx.appcompat:appcompat:$appcompact_version"
+    implementation "com.google.android.material:material:$material_version"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+    implementation 'androidx.gridlayout:gridlayout:1.1.0'
+    implementation 'androidx.preference:preference-ktx:1.2.1'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+    implementation 'androidx.legacy:legacy-support-v4:1.0.0'
+    implementation 'me.relex:circleindicator:2.1.6'
+    implementation 'com.jakewharton.timber:timber:5.0.1'
+    implementation 'com.github.PhilJay:MPAndroidChart:v3.1.0'
+    implementation 'org.osmdroid:osmdroid-android:6.1.20'
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    implementation 'com.google.guava:guava:33.5.0-jre'
+    implementation 'com.squareup.okhttp3:okhttp:5.1.0'
+    // coroutines
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+
+    // koin
+    implementation platform('io.insert-koin:koin-bom:4.1.1')
+    implementation 'io.insert-koin:koin-android'
+    implementation 'io.insert-koin:koin-androidx-compose'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.google.truth:truth:1.4.5'
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.0'
+    testImplementation 'io.mockk:mockk:1.14.6'
+    testImplementation 'org.robolectric:robolectric:4.16'
+    testImplementation 'androidx.test:core:1.7.0'
+    testImplementation "org.jetbrains.kotlin:kotlin-reflect:$kotlin_version"
+    testImplementation 'com.squareup.okhttp3:mockwebserver:5.1.0'
+    testImplementation 'org.json:json:20250517'
+    testImplementation 'io.insert-koin:koin-test-junit4:4.1.1'
+}
+
+// Signature de release commune avec l'app montre (keystore.properties à la racine).
+apply from: '../signing.gradle'
+
+// --- APK montre embarqué ---------------------------------------------------------------------
+// L'APK du module :wearos (même type de build) est copié dans les assets du téléphone
+// (assets/wear/xtremwheel-wear.apk) : un seul fichier à télécharger, le téléphone installe ou
+// met à jour l'app montre lui-même (companion/WearAppInstaller).
+abstract class EmbedWearApkTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getWearApks()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void copyApk() {
+        def out = outputDir.get().asFile
+        out.deleteDir()
+        def dir = new File(out, 'wear')
+        dir.mkdirs()
+        // Ligne de commande : wearos/build/outputs/apk/<type>/ ; Android Studio (Run) :
+        // wearos/build/intermediates/apk/<type>/. On prend l'APK signé le plus récent.
+        def apks = wearApks.files.findAll { it.name.endsWith('.apk') }
+        def apk = apks.findAll { !it.name.contains('unsigned') }.max { it.lastModified() }
+        if (apk == null) {
+            if (apks.isEmpty()) {
+                throw new GradleException("APK montre introuvable (module :wearos) : il doit être embarqué dans l'APK téléphone.")
+            }
+            logger.warn("APK montre non signé : il ne sera pas embarqué (voir signing.gradle).")
+            return
+        }
+        logger.lifecycle("APK montre embarqué : ${apk}")
+        java.nio.file.Files.copy(apk.toPath(), new File(dir, 'xtremwheel-wear.apk').toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def bt = variant.buildType
+        def cap = bt.substring(0, 1).toUpperCase() + bt.substring(1)
+        def task = tasks.register("embedWearApk${variant.name.substring(0, 1).toUpperCase()}${variant.name.substring(1)}", EmbedWearApkTask) {
+            dependsOn(":wearos:assemble${cap}")
+            ["outputs/apk/${bt}", "intermediates/apk/${bt}"].each { sub ->
+                wearApks.from(rootProject.layout.projectDirectory.dir("wearos/build/${sub}")
+                        .asFileTree.matching { include '*.apk' })
+            }
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task) { it.outputDir }
+    }
+}
