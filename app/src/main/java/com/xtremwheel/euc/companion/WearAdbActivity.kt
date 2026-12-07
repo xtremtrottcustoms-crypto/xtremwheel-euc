@@ -136,6 +136,13 @@ class WearAdbActivity : AppCompatActivity() {
         // 1. Sur la montre
         root.addView(card().apply {
             addView(title(getString(R.string.wear_adb_steps_title)))
+            // Tutoriel vidéo (YouTube) : l'étape la plus technique de l'appli.
+            addView(chip(getString(R.string.wear_tutorial_video), filled = false) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(com.xtremwheel.euc.utils.AppLinks.WEAR_TUTORIAL_URL)))
+                } catch (_: Exception) { }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = dp(12) })
             // Avertissement en tête : sans ça, la montre coupe son Wi-Fi et l'installation échoue.
             addView(html(getString(R.string.wear_adb_bt_warning)).apply {
                 setPadding(dp(12), dp(10), dp(12), dp(10))

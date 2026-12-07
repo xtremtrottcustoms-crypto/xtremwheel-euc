@@ -15,6 +15,10 @@ object AppLinks {
     const val FAQ_URL = "$REPO_URL#readme"
     const val PRIVACY_URL = "$REPO_URL/blob/main/PRIVACY.md"
     const val LICENSE_URL = "$REPO_URL/blob/main/LICENSE"
+    /** Chaîne YouTube : présentation et tutoriels. */
+    const val YOUTUBE_URL = "https://www.youtube.com/@Xtremtrott"
+    /** Tutoriel d'installation de l'app montre (la chaîne tant que la vidéo n'existe pas). */
+    const val WEAR_TUTORIAL_URL = YOUTUBE_URL
     /** Projet d'origine (attribution). */
     const val UPSTREAM_URL = "https://github.com/Wheellog/Wheellog.Android"
 }

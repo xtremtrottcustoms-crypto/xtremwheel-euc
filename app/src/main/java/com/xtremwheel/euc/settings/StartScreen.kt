@@ -182,6 +182,19 @@ fun startScreen(
                             )
                         }
                         clickablePref(
+                            name = stringResource(R.string.about_youtube_title),
+                            desc = stringResource(R.string.about_youtube_desc),
+                        ) {
+                            startActivity(
+                                context,
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    AppLinks.YOUTUBE_URL.toUri()
+                                ),
+                                null
+                            )
+                        }
+                        clickablePref(
                             name = stringResource(R.string.about_upstream_title),
                             desc = stringResource(R.string.about_upstream_desc),
                         ) {

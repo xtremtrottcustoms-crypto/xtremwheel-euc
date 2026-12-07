@@ -590,6 +590,11 @@ mention légale (copyrights, absence de garantie). La fenêtre d'acceptation du 
 renvoie vers [PRIVACY.md](PRIVACY.md) et la licence. Les clés de signature (`keystore.properties`,
 `*.jks`) sont exclues par `.gitignore`.
 
+**Chaîne YouTube** (présentation et tutoriels) : https://www.youtube.com/@Xtremtrott
+(`AppLinks.YOUTUBE_URL`, lien « Tutoriels vidéo » dans *À propos* ; bouton « ▶ Voir le tuto vidéo » sur
+l'écran d'installation de l'app montre via `AppLinks.WEAR_TUTORIAL_URL`, à remplacer par l'adresse de
+la vidéo dédiée quand elle existera).
+
 Bibliothèques tierces de l'installation sans fil de l'app montre :
 [libadb-android](https://github.com/MuntashirAkon/libadb-android) (GPL-3.0-or-later ou Apache-2.0),
 [Conscrypt](https://github.com/google/conscrypt) (Apache-2.0, TLS 1.3) et

@@ -546,6 +546,9 @@
     <string name="about_source_desc">Dépôt public de cette version (GitHub)</string>
     <string name="about_upstream_title">Projet d\'origine : WheelLog</string>
     <string name="about_upstream_desc">Merci à tous les contributeurs de WheelLog.Android</string>
+    <string name="about_youtube_title">Tutoriels vidéo</string>
+    <string name="about_youtube_desc">Présentation et tutos sur la chaîne YouTube Xtremtrott</string>
+    <string name="wear_tutorial_video">▶ Voir le tuto vidéo</string>
     <string name="about_license_title">Licence GNU GPL v3</string>
     <string name="about_license_desc">Texte complet de la licence</string>
     <string name="about_legal_notice">Xtremwheel EUC — © 2026 Xtremwheel.\nBasé sur WheelLog.Android — © les contributeurs de WheelLog.\n\nCe programme est un logiciel libre : vous pouvez le redistribuer et/ou le modifier selon les termes de la licence publique générale GNU (GPL), version 3. Le code source de cette version est disponible dans son dépôt public.\n\nCe programme est distribué SANS AUCUNE GARANTIE, ni explicite ni implicite, y compris de qualité marchande ou d\'adéquation à un usage particulier. Roulez prudemment : l\'application ne remplace ni votre vigilance ni les alertes de la roue.</string>
