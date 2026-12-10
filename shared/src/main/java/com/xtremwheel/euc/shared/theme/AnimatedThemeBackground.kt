@@ -118,7 +118,13 @@ class AnimatedThemeBackground(
         val scale = max(w / bw, h / bh)
         val dx = bounds.left + (w - bw * scale) / 2f
         // Recadrage vers le haut : l'anneau de l'image reste près du compteur.
-        val dy = bounds.top + (h - bh * scale) * (if (forWatch) 0.5f else 0.3f)
+        var dy = bounds.top + (h - bh * scale) * (if (forWatch) 0.5f else 0.3f)
+        if (!forWatch && w > h) {
+            // Téléphone à l'horizontale : l'image (verticale) est recadrée pour que son anneau soit
+            // à mi-hauteur, autour du compteur, sans laisser de bord vide.
+            val wanted = bounds.top + h * 0.56f - spec.phoneRingY * bh * scale
+            dy = wanted.coerceIn(bounds.top + h - bh * scale, bounds.top.toFloat())
+        }
         imageMatrix.setScale(scale, scale)
         imageMatrix.postTranslate(dx, dy)
 

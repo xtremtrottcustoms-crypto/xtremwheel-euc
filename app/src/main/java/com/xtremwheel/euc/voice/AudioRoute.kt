@@ -26,7 +26,9 @@ import timber.log.Timber
  *
  * Micro ([AppConfig.voiceMic]) : `auto` = celui de l'oreillette / intercom quand il y en a un (ouvre
  * la liaison « appel » pendant l'écoute), sinon celui de la montre pour un geste fait sur la montre ;
- * `watch` = celui de la montre pour les gestes de la montre ; `phone` = celui du téléphone.
+ * `watch` = celui de la montre pour les gestes de la montre ; `phone` = celui du téléphone ;
+ * `headset` = celui des écouteurs / de l'intercom toujours (téléphone s'ils sont débranchés).
+ * Écouteurs filaires (jack, USB-C) : comptés comme des écouteurs (Android prend leur micro tout seul).
  *
  * La liaison « appel » est partagée (écoute, réponse, alarme) et fermée quelques secondes après sa
  * dernière utilisation. Elle n'est jamais ouverte pendant un vrai appel téléphonique.
@@ -87,6 +89,20 @@ object AudioRoute : KoinComponent {
     private fun speakerDevice(context: Context): AudioDeviceInfo? =
         outputs(context).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 
+    private val WIRED_TYPES: Set<Int> = buildSet {
+        add(AudioDeviceInfo.TYPE_WIRED_HEADSET); add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) add(AudioDeviceInfo.TYPE_USB_HEADSET)
+    }
+
+    /** Écouteurs / casque filaires (jack ou USB-C). */
+    private fun wiredDevice(context: Context): AudioDeviceInfo? = outputs(context).firstOrNull { it.type in WIRED_TYPES }
+
+    /** Écouteurs ou intercom (Bluetooth ou filaires) connectés : nom, ou null. */
+    fun headsetName(context: Context): String? =
+        bluetoothDeviceName(context) ?: wiredDevice(context)?.let { dev ->
+            dev.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Écouteurs filaires"
+        }
+
     /** Un appareil audio Bluetooth (oreillette, intercom…) est-il connecté ? (affichage des réglages) */
     fun bluetoothDeviceName(context: Context): String? =
         (btMediaDevice(context) ?: btCallDevice(context))?.productName?.toString()?.takeIf { it.isNotBlank() }
@@ -99,15 +115,25 @@ object AudioRoute : KoinComponent {
 
     /** L'assistant doit-il écouter avec le micro de l'oreillette / intercom ? */
     fun useBluetoothMic(context: Context): Boolean =
-        mic() == "auto" && btCallDevice(context) != null
+        useHeadsetMic(mic(), btCallDevice(context) != null)
+
+    /**
+     * (code pur, testé) Micro de l'intercom Bluetooth pour une écoute faite par le téléphone : tous
+     * les modes sauf « Téléphone » (en « Montre », le téléphone n'écoute qu'en secours).
+     */
+    fun useHeadsetMic(mic: String, btMic: Boolean): Boolean = btMic && mic != "phone"
 
     /**
      * Geste « écoute vocale » fait sur la montre : écouter avec le micro de la montre ?
      * `watch` : toujours ; `auto` : oui sauf si une oreillette / intercom a un micro ; `phone` : non.
      */
-    fun useWatchMic(context: Context): Boolean = when (mic()) {
+    fun useWatchMic(context: Context): Boolean =
+        watchMicFor(mic(), btCallDevice(context) != null || wiredDevice(context) != null)
+
+    /** (code pur, testé) `watch` : toujours ; `auto` : sauf écouteurs / intercom ; sinon non. */
+    fun watchMicFor(mic: String, headset: Boolean): Boolean = when (mic) {
         "watch" -> true
-        "auto" -> btCallDevice(context) == null
+        "auto" -> !headset
         else -> false
     }
 

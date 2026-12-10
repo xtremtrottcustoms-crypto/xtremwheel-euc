@@ -214,6 +214,45 @@ class SpeedLimiterTest : KoinTest {
         verify(exactly = 0) { adapter.updateMaxSpeed(any()) }
     }
 
+    @Test
+    fun `begode bridage attend l'arret complet de la roue`() {
+        // T4 Pro : vitesse max ignorée tant que la roue tourne, prise à 0 km/h.
+        every { wd.wheelType } returns Constants.WHEEL_TYPE.GOTWAY
+        wheelMax = 55
+        every { wd.speedDouble } returns 3.1
+        assertThat(SpeedLimiter.toggle(context)).isEqualTo(SpeedLimiter.Result.Pending)
+        verify(exactly = 0) { adapter.updateMaxSpeed(any()) }
+        every { wd.speedDouble } returns 2.0 // sous 20 km/h mais pas arrêtée : on attend encore
+        assertThat(SpeedLimiter.checkPending()).isTrue()
+        verify(exactly = 0) { adapter.updateMaxSpeed(any()) }
+        every { wd.speedDouble } returns 0.0
+        assertThat(SpeedLimiter.checkPending()).isFalse()
+        verify { adapter.updateMaxSpeed(25) }
+        assertThat(SpeedLimiter.isActive(context)).isTrue()
+    }
+
+    @Test
+    fun `begode debridage attend aussi l'arret`() {
+        every { wd.wheelType } returns Constants.WHEEL_TYPE.GOTWAY
+        wheelMax = 55
+        SpeedLimiter.toggle(context) // à l'arrêt : bridé
+        every { wd.speedDouble } returns 15.0
+        assertThat(SpeedLimiter.toggle(context)).isEqualTo(SpeedLimiter.Result.Pending)
+        verify(exactly = 0) { adapter.updateMaxSpeed(55) }
+        assertThat(SpeedLimiter.isActive(context)).isTrue()
+        every { wd.speedDouble } returns 0.0
+        assertThat(SpeedLimiter.checkPending()).isFalse()
+        verify { adapter.updateMaxSpeed(55) }
+        assertThat(SpeedLimiter.isActive(context)).isFalse()
+    }
+
+    @Test
+    fun `kingsong garde le seuil de 20 kmh`() {
+        wheelMax = 45
+        every { wd.speedDouble } returns 3.1
+        assertThat(SpeedLimiter.toggle(context)).isEqualTo(SpeedLimiter.Result.Activated(45))
+    }
+
     /** SharedPreferences en mémoire pour les tests. */
     private class FakePrefs : SharedPreferences {
         val map = HashMap<String, Any?>()

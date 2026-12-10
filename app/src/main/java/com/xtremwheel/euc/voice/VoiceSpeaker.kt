@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.widget.Toast
 import com.xtremwheel.euc.AppConfig
 import org.koin.core.component.KoinComponent
@@ -72,6 +73,18 @@ object VoiceSpeaker : KoinComponent {
     var isSpeaking = false
         private set
 
+    /** Fin de la dernière phrase (horloge depuis le démarrage). */
+    @Volatile
+    private var lastEndAt = 0L
+    private const val ECHO_MS = 1200L
+
+    /**
+     * Vrai si ce que le micro vient d'entendre est probablement l'assistant lui-même : il parle,
+     * ou vient de finir (le moteur de reconnaissance rend son résultat un peu après).
+     */
+    fun heardItself(): Boolean =
+        isSpeaking || (lastEndAt > 0 && SystemClock.elapsedRealtime() - lastEndAt < ECHO_MS)
+
     private val idleShutdown = Runnable { if (!isSpeaking) shutdown() }
     private val speakingTimeout = Runnable { finish() }
 
@@ -121,6 +134,10 @@ object VoiceSpeaker : KoinComponent {
     fun stop() {
         main.post {
             pending = null
+            if (watchId != null) {
+                watchId = null
+                com.xtremwheel.euc.companion.WatchLink.stopSpeaking()
+            }
             try {
                 tts?.stop()
             } catch (_: Exception) {
@@ -160,6 +177,8 @@ object VoiceSpeaker : KoinComponent {
 
     private fun giveUp() {
         unusable = true
+        localVoices = emptyList()
+        deliverVoices()
         pending?.let { toast(it) }
         pending = null
         isSpeaking = false
@@ -191,19 +210,18 @@ object VoiceSpeaker : KoinComponent {
         }
         // Voix française installée sur le téléphone (aucun réseau) de préférence à une voix en ligne.
         try {
-            engine.voices
+            localVoices = engine.voices
                 ?.filter {
                     it.locale.language == "fr" && !it.isNetworkConnectionRequired &&
                             TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
                 }
-                ?.maxByOrNull { (if (it.locale.country == "FR") 1000 else 0) + it.quality }
-                ?.let {
-                    engine.voice = it
-                    Timber.i("Synthèse vocale : voix locale %s", it.name)
-                }
+                .orEmpty()
         } catch (e: Exception) {
+            localVoices = emptyList()
             Timber.w(e, "Synthèse vocale : liste des voix indisponible")
         }
+        appliedVoice = null
+        applyVoice(engine)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
@@ -221,8 +239,94 @@ object VoiceSpeaker : KoinComponent {
             }
         })
         ready = true
+        deliverVoices()
         pending?.let { speakNow(engine, it) }
         pending = null
+        if (!isSpeaking) {
+            main.removeCallbacks(idleShutdown)
+            main.postDelayed(idleShutdown, IDLE_SHUTDOWN_MS)
+        }
+    }
+
+    // ------------------------------------------------------------------ choix de la voix
+
+    /** Voix françaises installées (sans réseau), relues à chaque démarrage du moteur. */
+    private var localVoices: List<Voice> = emptyList()
+    /** Clé de la voix appliquée ("" = automatique) : on ne la redemande au moteur que si elle change. */
+    private var appliedVoice: String? = null
+    private val voiceCallbacks = mutableListOf<(List<Pair<String, String>>) -> Unit>()
+
+    /**
+     * Liste des voix proposées (nom technique, « Voix 1 (France) »…), rendue sur le fil principal.
+     * @param refresh relance le moteur (après installation d'une voix dans les réglages Android).
+     */
+    fun listVoices(context: Context, refresh: Boolean = false, onResult: (List<Pair<String, String>>) -> Unit) {
+        main.post {
+            appContext = context.applicationContext
+            voiceCallbacks += onResult
+            if (refresh && !isSpeaking && tts != null) {
+                val engine = tts
+                tts = null
+                ready = false
+                appliedVoice = null
+                try {
+                    engine?.shutdown()
+                } catch (_: Exception) {
+                }
+            }
+            if (refresh) unusable = false
+            when {
+                tts != null && ready -> deliverVoices()
+                tts == null && !unusable -> init()
+                tts == null -> deliverVoices()
+                // Moteur en cours de démarrage : onInit livrera la liste.
+            }
+        }
+    }
+
+    private fun deliverVoices() {
+        val list = try {
+            VoiceStyle.labels(
+                localVoices.map { VoiceStyle.VoiceInfo(it.name, it.locale.country, it.quality) }
+            ) { code ->
+                if (code.isBlank()) "" else Locale("", code).getDisplayCountry(Locale.FRENCH)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val callbacks = voiceCallbacks.toList()
+        voiceCallbacks.clear()
+        callbacks.forEach {
+            try {
+                it(list)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Applique la voix réglée (ou l'automatique si elle n'est plus installée). */
+    private fun applyVoice(engine: TextToSpeech) {
+        val chosen = try {
+            appConfig.ttsVoice
+        } catch (_: Exception) {
+            VoiceStyle.AUTO
+        }
+        val name = VoiceStyle.resolve(chosen, localVoices.map { it.name })
+        val key = name ?: VoiceStyle.AUTO
+        if (key == appliedVoice) return
+        val voice = localVoices.firstOrNull { it.name == name }
+            ?: localVoices.maxByOrNull { (if (it.locale.country == "FR") 1000 else 0) + it.quality }
+        try {
+            if (voice != null) {
+                engine.voice = voice
+                Timber.i("Synthèse vocale : voix locale %s%s", voice.name, if (name == null) " (auto)" else "")
+            } else if (appliedVoice != null) {
+                engine.setLanguage(Locale.FRANCE)
+            }
+            appliedVoice = key
+        } catch (e: Exception) {
+            Timber.w(e, "Synthèse vocale : voix %s impossible", voice?.name)
+        }
     }
 
     private fun speakNow(engine: TextToSpeech, text: String) {
@@ -238,6 +342,14 @@ object VoiceSpeaker : KoinComponent {
         main.removeCallbacks(speakingTimeout)
         main.postDelayed(speakingTimeout, SPEAKING_TIMEOUT_MS)
         try {
+            applyVoice(engine)
+            engine.setPitch(
+                try {
+                    VoiceStyle.clampPitch(appConfig.ttsPitch)
+                } catch (_: Exception) {
+                    1f
+                }
+            )
             engine.setSpeechRate(rate)
             // Deux fichiers en alternance : jamais d'écriture sur un fichier en cours de lecture.
             fileIndex = (fileIndex + 1) % 2
@@ -281,8 +393,55 @@ object VoiceSpeaker : KoinComponent {
         if (utteranceId == null || utteranceId != currentId) return
         when {
             utteranceId.startsWith(DIRECT_PREFIX) -> finish()
-            ok -> play(File(appContext?.cacheDir, "xw_tts_$fileIndex.wav"))
+            ok -> playOrSend(File(appContext?.cacheDir, "xw_tts_$fileIndex.wav"))
             else -> tts?.let { speakDirect(it, currentText) } ?: finish()
+        }
+    }
+
+    // ------------------------------------------------------------------ haut-parleur de la montre
+
+    /** Phrase confiée à la montre (identifiant), en attente de « speak_done ». */
+    private var watchId: String? = null
+
+    /** Réglage « Voix de l'assistant sur » : montre si possible, sinon lecture ici (repli). */
+    private fun playOrSend(file: File) {
+        val ctx = appContext
+        if (ctx == null || !com.xtremwheel.euc.companion.WatchLink.useWatchSpeaker(ctx)) {
+            play(file)
+            return
+        }
+        val id = currentId
+        watchId = id
+        com.xtremwheel.euc.companion.WatchLink.sendAudio(ctx, file) { sent ->
+            main.post {
+                if (currentId != id) return@post
+                if (!sent) {
+                    Timber.i("Synthèse vocale : montre injoignable, lecture sur le téléphone")
+                    watchId = null
+                    play(file)
+                    return@post
+                }
+                // Sécurité si « speak_done » se perd : durée du son + marge.
+                val duration = try {
+                    val header = ByteArray(44)
+                    file.inputStream().use { it.read(header) }
+                    com.xtremwheel.euc.companion.WatchLink.wavDurationMs(header, file.length())
+                } catch (_: Exception) {
+                    0L
+                }
+                main.removeCallbacks(speakingTimeout)
+                main.postDelayed(speakingTimeout, (if (duration > 0) duration else 8000L) + 4000L)
+            }
+        }
+    }
+
+    /** La montre a fini de jouer la phrase (ou son appli s'est fermée). */
+    fun onWatchDone() {
+        main.post {
+            if (watchId != null && watchId == currentId) {
+                watchId = null
+                finish()
+            }
         }
     }
 
@@ -370,6 +529,7 @@ object VoiceSpeaker : KoinComponent {
     private fun finish() {
         main.removeCallbacks(speakingTimeout)
         stopPlayer()
+        if (isSpeaking) lastEndAt = SystemClock.elapsedRealtime()
         currentId = null
         isSpeaking = false
         abandonFocus()

@@ -12,8 +12,8 @@ android {
         targetSdk 35
         // À augmenter à chaque changement de l'app montre : le téléphone compare ce numéro
         // avec celui de la montre pour proposer la mise à jour.
-        versionCode 7
-        versionName "1.0.6"
+        versionCode 14
+        versionName "1.0.13-beta"
         multiDexEnabled true
     }
 

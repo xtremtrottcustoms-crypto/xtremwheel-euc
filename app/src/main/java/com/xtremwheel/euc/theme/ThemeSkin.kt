@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.drawable.Drawable
 import com.xtremwheel.euc.shared.theme.ThemeSpec
+import com.xtremwheel.euc.utils.FrameStyle
 import kotlin.math.min
 
 /**
@@ -26,6 +27,9 @@ class ThemeSkin(val spec: ThemeSpec, private val density: Float) {
     val accent = spec.accent
     val accent2 = spec.accent2
 
+    /** 2e couleur des compteurs (anneau / barre de PWM) : couleur 2 du thème, sinon argent. */
+    val secondary: Int get() = if (spec.dualColor) accent2 else 0xFFE6EAF0.toInt()
+
     // region Blocs d'info (dessinés dans un bitmap logiciel : le flou est permis et ne coûte rien par image)
     private val boxFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val boxGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -38,11 +42,202 @@ class ThemeSkin(val spec: ThemeSpec, private val density: Float) {
     private val path = Path()
     private val innerPath = Path()
 
-    /** Cadre biseauté (coins coupés), fond sombre, bord lumineux et petites rayures d'accent. */
-    fun drawBox(canvas: Canvas, rect: RectF, index: Int) {
+    /**
+     * Cadre du bloc [index] dans le style choisi (couleur du thème, alternée pour les thèmes à
+     * deux couleurs). Les blocs pairs sont à gauche de l'écran, les impairs à droite.
+     */
+    fun drawBox(canvas: Canvas, rect: RectF, index: Int, style: FrameStyle = FrameStyle.Neon) {
         val inset = 3f * density
         val r = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
         if (r.width() <= 0 || r.height() <= 0) return
+        val color = boxColor(index)
+        when (style) {
+            FrameStyle.Neon -> drawNeonBox(canvas, r, index)
+            FrameStyle.None -> Unit
+            else -> drawFrame(canvas, r, color, style, leftSide = index % 2 == 0, forBar = false)
+        }
+    }
+
+    /** Décalage de l'icône d'un bloc pour qu'elle ne touche pas le trait ou le bord du cadre. */
+    fun iconShift(style: FrameStyle, rect: RectF? = null): Float = when (style) {
+        FrameStyle.SideBar -> 6f * density
+        FrameStyle.Metal -> 4f * density
+        // Capsule : bouts en demi-cercle, l'icône sort de l'arrondi gauche.
+        FrameStyle.Capsule -> if (rect != null) capsuleRadius(rect) * 0.18f else 0f
+        else -> 0f
+    }
+
+    /**
+     * Marge droite du texte d'un bloc : 9 % de la largeur, plus pour la Capsule (bout droit en
+     * demi-cercle), le Métal (bord acier) et la Barre latérale (trait côté écran).
+     */
+    fun textRightInset(style: FrameStyle, rect: RectF): Float {
+        // 6 % laissait « 00:00:00 » ou « 0.0 km/h » toucher le trait du cadre : 9 % pour tous.
+        val base = rect.width() * 0.09f
+        return when (style) {
+            FrameStyle.Capsule -> maxOf(base, capsuleRadius(rect) * 0.5f + 4f * density)
+            // Bord acier (même épaisseur que le dessin) + petite marge.
+            FrameStyle.Metal -> base + minOf(6f * density, rect.height() * 0.12f)
+            // Trait d'accent côté bord de l'écran (blocs de droite).
+            FrameStyle.SideBar -> base + 4f * density
+            else -> base
+        }
+    }
+
+    /** Rayon des bouts de la Capsule (même retrait que [drawBox]). */
+    private fun capsuleRadius(rect: RectF): Float = maxOf(0f, (rect.height() - 6f * density) / 2f)
+
+    private val flatGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val frameFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val frameLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.SQUARE
+        strokeJoin = Paint.Join.MITER
+    }
+
+    /**
+     * Styles autres que Néon et Sans cadre, communs aux blocs et à la barre du haut. [forBar] :
+     * dessin direct dans la vue (accélérée) → halos en traits larges transparents, sans flou.
+     */
+    fun drawFrame(canvas: Canvas, r: RectF, color: Int, style: FrameStyle, leftSide: Boolean, forBar: Boolean) {
+        val d = density
+        val c2 = if (spec.dualColor) accent2 else lighten(accent)
+        frameFill.shader = null
+        frameLine.shader = null
+        frameLine.maskFilter = null
+        when (style) {
+            FrameStyle.Glass -> {
+                val rad = min(r.height() * 0.3f, 16f * d)
+                frameFill.color = 0x78080A0E
+                canvas.drawRoundRect(r, rad, rad, frameFill)
+                frameFill.shader = LinearGradient(0f, r.top, 0f, r.bottom,
+                    0x2EFFFFFF, 0x08FFFFFF, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(r, rad, rad, frameFill)
+                frameLine.color = 0x46FFFFFF
+                frameLine.strokeWidth = 1.2f * d
+                canvas.drawRoundRect(r, rad, rad, frameLine)
+                // Liseré d'accent en haut (halo puis trait)
+                frameLine.strokeCap = Paint.Cap.ROUND
+                frameLine.color = withAlpha(color, 70)
+                frameLine.strokeWidth = 6f * d
+                canvas.drawLine(r.left + rad + 8f * d, r.top + 2f * d, r.right - rad - 8f * d, r.top + 2f * d, frameLine)
+                frameLine.color = withAlpha(color, 235)
+                frameLine.strokeWidth = 2.2f * d
+                canvas.drawLine(r.left + rad, r.top + 1.2f * d, r.right - rad, r.top + 1.2f * d, frameLine)
+                frameLine.strokeCap = Paint.Cap.SQUARE
+            }
+            FrameStyle.Corners -> {
+                frameFill.color = 0x55000000
+                canvas.drawRect(r, frameFill)
+                val len = min(22f * d, r.height() * 0.3f)
+                path.reset()
+                path.moveTo(r.left, r.top + len); path.lineTo(r.left, r.top); path.lineTo(r.left + len, r.top)
+                path.moveTo(r.right - len, r.top); path.lineTo(r.right, r.top); path.lineTo(r.right, r.top + len)
+                path.moveTo(r.right, r.bottom - len); path.lineTo(r.right, r.bottom); path.lineTo(r.right - len, r.bottom)
+                path.moveTo(r.left + len, r.bottom); path.lineTo(r.left, r.bottom); path.lineTo(r.left, r.bottom - len)
+                glow(canvas, path, color, 2.4f * d, forBar)
+                frameLine.color = color
+                frameLine.strokeWidth = 2.4f * d
+                canvas.drawPath(path, frameLine)
+                // Repères au milieu du haut et du bas
+                frameLine.color = withAlpha(color, 150)
+                frameLine.strokeWidth = 1.8f * d
+                val cx = r.centerX()
+                canvas.drawLine(cx - 7f * d, r.top, cx + 7f * d, r.top, frameLine)
+                canvas.drawLine(cx - 7f * d, r.bottom, cx + 7f * d, r.bottom, frameLine)
+            }
+            FrameStyle.SideBar -> {
+                val dark = 0xC8060709.toInt()
+                val clear = 0x0A060709
+                if (forBar) {
+                    // Barre du haut : fond sombre et trait d'accent en bas, sur toute la largeur.
+                    frameFill.shader = LinearGradient(0f, r.top, 0f, r.bottom, clear, dark, Shader.TileMode.CLAMP)
+                    canvas.drawRect(r, frameFill)
+                    frameFill.shader = LinearGradient(r.left, 0f, r.right, 0f,
+                        intArrayOf(withAlpha(color, 0), color, withAlpha(c2, 255), withAlpha(c2, 0)),
+                        floatArrayOf(0f, 0.25f, 0.75f, 1f), Shader.TileMode.CLAMP)
+                    canvas.drawRect(r.left, r.bottom - 3f * d, r.right, r.bottom, frameFill)
+                } else {
+                    frameFill.shader = LinearGradient(r.left, 0f, r.right, 0f,
+                        if (leftSide) dark else clear, if (leftSide) clear else dark, Shader.TileMode.CLAMP)
+                    canvas.drawRect(r, frameFill)
+                    frameFill.shader = null
+                    val bw = 4.5f * d
+                    val bx = if (leftSide) r.left else r.right - bw
+                    frameFill.color = withAlpha(color, 60)
+                    canvas.drawRect(bx - 3f * d, r.top - 1f * d, bx + bw + 3f * d, r.bottom + 1f * d, frameFill)
+                    frameFill.color = color
+                    canvas.drawRect(bx, r.top, bx + bw, r.bottom, frameFill)
+                    // Soulignement en fondu depuis la barre
+                    frameFill.shader = if (leftSide)
+                        LinearGradient(r.left, 0f, r.left + r.width() * 0.8f, 0f, withAlpha(color, 200), withAlpha(color, 0), Shader.TileMode.CLAMP)
+                    else LinearGradient(r.left + r.width() * 0.2f, 0f, r.right, 0f, withAlpha(color, 0), withAlpha(color, 200), Shader.TileMode.CLAMP)
+                    canvas.drawRect(r.left, r.bottom - 1.5f * d, r.right, r.bottom, frameFill)
+                }
+            }
+            FrameStyle.Capsule -> {
+                val rad = r.height() / 2f
+                frameFill.shader = LinearGradient(0f, r.top, 0f, r.bottom,
+                    0xD20E0F13.toInt(), 0xE6040406.toInt(), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(r, rad, rad, frameFill)
+                path.reset()
+                path.addRoundRect(r, rad, rad, Path.Direction.CW)
+                glow(canvas, path, color, 2.2f * d, forBar)
+                frameLine.color = Color.WHITE
+                frameLine.strokeWidth = 2.2f * d
+                frameLine.shader = LinearGradient(r.left, 0f, r.right, 0f,
+                    if (leftSide) color else c2, if (leftSide) c2 else color, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(r, rad, rad, frameLine)
+                frameLine.shader = null
+                val i = 4.5f * d
+                frameLine.color = 0x28FFFFFF
+                frameLine.strokeWidth = 1f * d
+                canvas.drawRoundRect(r.left + i, r.top + i, r.right - i, r.bottom - i, rad - i, rad - i, frameLine)
+            }
+            FrameStyle.Metal -> {
+                val rad = 7f * d
+                frameFill.shader = LinearGradient(0f, r.top, 0f, r.bottom,
+                    intArrayOf(0xFFE6E9EE.toInt(), 0xFF969BA3.toInt(), 0xFF5F636A.toInt(), 0xFFBEC2C8.toInt(), 0xFF787C83.toInt()),
+                    floatArrayOf(0f, 0.3f, 0.55f, 0.8f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(r, rad, rad, frameFill)
+                val i = min(6f * d, r.height() * 0.12f)
+                val inner = RectF(r.left + i, r.top + i, r.right - i, r.bottom - i)
+                frameFill.shader = LinearGradient(0f, inner.top, 0f, inner.bottom,
+                    0xFF0A0C0E.toInt(), 0xFF16181C.toInt(), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(inner, rad * 0.5f, rad * 0.5f, frameFill)
+                frameFill.shader = null
+                frameLine.color = withAlpha(color, 170)
+                frameLine.strokeWidth = 1.3f * d
+                canvas.drawRoundRect(inner, rad * 0.5f, rad * 0.5f, frameLine)
+                // Vis dans les 4 coins
+                val sr = min(2.2f * d, i * 0.4f)
+                for (sx in floatArrayOf(r.left + i / 2f + 0.5f * d, r.right - i / 2f - 0.5f * d))
+                    for (sy in floatArrayOf(r.top + i / 2f + 0.5f * d, r.bottom - i / 2f - 0.5f * d)) {
+                        frameFill.color = 0xFF464950.toInt()
+                        canvas.drawCircle(sx, sy, sr, frameFill)
+                        frameFill.color = 0xFFDCDFE4.toInt()
+                        canvas.drawCircle(sx - sr * 0.25f, sy - sr * 0.25f, sr * 0.45f, frameFill)
+                    }
+            }
+            FrameStyle.Neon, FrameStyle.None -> Unit
+        }
+    }
+
+    /** Halo d'un tracé : flou dans les bitmaps logiciels, traits larges transparents sinon. */
+    private fun glow(canvas: Canvas, p: Path, color: Int, width: Float, flat: Boolean) {
+        if (flat) {
+            flatGlow.color = withAlpha(color, 40)
+            flatGlow.strokeWidth = width + 6f * density
+            canvas.drawPath(p, flatGlow)
+        } else {
+            boxGlow.color = withAlpha(color, 170)
+            boxGlow.strokeWidth = width + 2f * density
+            canvas.drawPath(p, boxGlow)
+        }
+    }
+
+    /** Style Néon (cadre d'origine) : coins coupés, fond sombre, bord lumineux, rayures d'accent. */
+    private fun drawNeonBox(canvas: Canvas, r: RectF, index: Int) {
         val cut = min(r.height() * 0.28f, 18f * density)
         bevel(path, r, cut)
 
@@ -214,14 +409,20 @@ class ThemeSkin(val spec: ThemeSpec, private val density: Float) {
     // endregion
 
     /** Couleur des valeurs et des libellés dans les blocs. */
-    fun styleBoxText(value: Paint, label: Paint) {
+    fun styleBoxText(value: Paint, label: Paint, style: FrameStyle = FrameStyle.Neon) {
         value.color = Color.WHITE
         value.textSkewX = ITALIC
-        value.setShadowLayer(4f * density, 0f, 0f, withAlpha(accent, 140))
         label.color = 0xFFB8BCC4.toInt()
         label.alpha = 230
         label.textSkewX = ITALIC
-        label.clearShadowLayer()
+        if (style == FrameStyle.None) {
+            // Sans cadre : ombre noire marquée pour rester lisible sur les fonds chargés.
+            value.setShadowLayer(5f * density, 0f, 1.5f * density, 0xF0000000.toInt())
+            label.setShadowLayer(4f * density, 0f, 1f * density, 0xE6000000.toInt())
+        } else {
+            value.setShadowLayer(4f * density, 0f, 0f, withAlpha(accent, 140))
+            label.clearShadowLayer()
+        }
     }
 
     /** Dégradé chromé vertical pour un texte situé entre [top] et [bottom]. */
@@ -324,17 +525,39 @@ class ThemeSkin(val spec: ThemeSpec, private val density: Float) {
     }
 }
 
-/** Fond de la barre du haut (heure + icônes) : même cadre biseauté lumineux que les blocs. */
-class ThemeBarDrawable(private val spec: ThemeSpec, private val density: Float) : Drawable() {
+/**
+ * Fond de la barre du haut (heure + icônes) : même style de cadre que les blocs
+ * (FrameStyle choisi dans les réglages ; Néon = cadre biseauté lumineux d'origine).
+ */
+class ThemeBarDrawable(
+    private val spec: ThemeSpec,
+    private val density: Float,
+    private val style: FrameStyle = FrameStyle.current(),
+) : Drawable() {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val path = Path()
+    private val skin by lazy { ThemeSkin(spec, density) }
 
     override fun draw(canvas: Canvas) {
         val m = 4f * density
         val r = RectF(bounds.left + m, bounds.top + m, bounds.right - m, bounds.bottom - m)
         if (r.width() <= 0 || r.height() <= 0) return
+        when (style) {
+            FrameStyle.Neon -> Unit
+            FrameStyle.None -> {
+                // Sans cadre : léger voile sombre derrière l'heure et les icônes, pour la lisibilité.
+                fill.shader = LinearGradient(0f, r.top, 0f, r.bottom,
+                    0x8C000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
+                canvas.drawRect(r, fill)
+                return
+            }
+            else -> {
+                skin.drawFrame(canvas, r, spec.accent, style, leftSide = true, forBar = true)
+                return
+            }
+        }
         ThemeSkin.bevel(path, r, min(r.height() * 0.3f, 14f * density))
         fill.shader = LinearGradient(0f, r.top, 0f, r.bottom,
             intArrayOf(0xCC15161A.toInt(), 0xE6060607.toInt()), null, Shader.TileMode.CLAMP)

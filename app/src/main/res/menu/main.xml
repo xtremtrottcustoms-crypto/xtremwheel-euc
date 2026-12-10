@@ -6,6 +6,12 @@
         android:icon="@drawable/ic_action_bluetooth_searching_white"
         android:title="@string/search_for_wheel" />
     <item
+        android:id="@+id/miVoice"
+        app:showAsAction="always"
+        android:icon="@drawable/ic_action_mic_white"
+        app:actionLayout="@layout/menu_voice_action"
+        android:title="@string/voice_mic_button" />
+    <item
         android:id="@+id/miWheel"
         app:showAsAction="always"
         android:icon="@drawable/ic_menu_x_white"

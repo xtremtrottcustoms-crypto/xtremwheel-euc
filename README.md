@@ -154,6 +154,20 @@ Réglages : *Paramètres › Application › Actions tactiles (écran principal 
   la montre est prévenue si la demande venait d'elle. Un nouveau geste ou commande vocale annule
   l'attente ; elle est aussi annulée si la roue se déconnecte ou au bout de 30 min. Le débridage
   n'est jamais différé (relever la limite est sans danger).
+  **Vérification par la roue** : 4 s après l'envoi, l'app relit la vitesse max que la roue renvoie
+  dans ses trames de réglages (journal `[limiter] roue : vitesse max lue = X`). Si la roue n'a pas
+  pris la valeur, nouvel envoi plus lent (Begode : un caractère toutes les 300 ms,
+  `GotwayAdapter.updateMaxSpeedSlow`) puis relecture 6 s plus tard. Si elle refuse encore : double
+  vibration longue, annonce « La roue a refusé le bridage : vitesse max toujours 55 km/h » (montre
+  prévenue si la demande venait d'elle) et le bridage n'est pas marqué actif. Débridage refusé :
+  « La roue n'a pas repris sa vitesse normale », l'état reste actif pour retenter. Cas constaté :
+  Begode T4 Pro firmware 1625005 : la commande est ignorée tant que la roue tourne.
+  **Begode : changement à l'arrêt seulement** (confirmé le 9 décembre 2026 sur T4 Pro : vitesse max
+  ignorée de 3 à 25 km/h, prise en 1 s à 0 km/h). Bridage **et** débridage attendent que la roue
+  passe sous 1 km/h (`SpeedLimiter.STOP_KMH`) : « Bridage en attente : il s'appliquera à l'arrêt de
+  la roue » / « Débridage en attente… ». Réglage manuel de la vitesse max Begode roue en mouvement :
+  « Arrêtez la roue pour changer la vitesse max », rien n'est envoyé. Kingsong et InMotion gardent le
+  seuil de 20 km/h et le débridage immédiat.
 - **Phare** : commande d'éclairage existante de chaque protocole (Begode, Kingsong, InMotion V1/V2,
   Veteran) ; le message indique le nouvel état (allumé, éteint, clignotant, croisement/route).
 - **Klaxon** : bip de la roue ou du téléphone selon les réglages existants.
@@ -299,6 +313,191 @@ même écoute que les commandes (geste *Écoute vocale* ou écoute permanente).
   - moteur libéré (`shutdown()`) à l'arrêt du service d'écoute, à la fermeture de l'appli ou après
     2 min sans usage.
 
+## Conversation avec l'assistant « X »
+
+Couche **ajoutée** par-dessus les commandes et questions (rien de l'existant n'est modifié) :
+*Paramètres › Application › Questions et réponses vocales › Conversation avec l'assistant*
+(activée par défaut). Tout est local, sans réseau ni IA en ligne ; la conversation ne fait que
+parler et n'envoie jamais rien à la roue.
+
+- **Quand il répond** : seulement si l'on s'adresse à lui — son nom (« Salut X », « Dis X »… ; « X »
+  est aussi reconnu écrit « ix », « iks », « hix »… ; nom réglable), un geste « Écoute vocale », ou
+  dans les 20 s qui suivent une réponse (on enchaîne sans redire le nom). Sinon, les commandes et
+  questions se comportent exactement comme avant.
+- **Ordre** : commandes et questions d'abord, conversation ensuite. Seule exception : les tournures
+  d'opinion (« que penses-tu de… », « tu en penses quoi », « je roule bien ? », « mes perfs »)
+  passent avant les questions, pour donner un avis au lieu de la valeur seule.
+- **Ce qu'il sait faire** : salut (selon l'heure : bonjour, bonsoir, sortie nocturne), « comment
+  vas-tu » (selon l'état de la roue) et la suite « et toi ? », avis sur la sortie (pointe, moyenne,
+  distance, record battu, PWM max haut → mise en garde) ou sur un sujet (« que penses-tu de ma
+  batterie »), « comment va ma roue », « je peux sortir ? » (météo + batterie), « je peux accélérer ? »
+  (jamais d'encouragement si le PWM, la batterie ou la température ne le permettent pas), « c'est
+  bien ? » après une réponse, « répète », « qui es-tu », blagues, merci, au revoir, et une aide
+  quand la phrase après son nom n'est pas comprise.
+- **Naturel** : 3 à 5 tournures par réponse, jamais deux fois la même d'affilée ; prénom du rider
+  (réglage « Ton prénom », facultatif) ; tutoiement.
+- **Langage familier** : « yo », « wesh », « bien ou quoi », « ça dit quoi », « quoi de neuf », « la
+  forme », « tranquille », « re », « frérot / gros / bro », « cimer », « t'es un bon », « a+ », « je
+  file », « on se capte ». Les mots de remplissage (euh, genre, du coup, en fait…) sont ignorés.
+- **Ton de l'assistant** (réglage) : *Automatique* (par défaut : répond en pote si on lui parle
+  familier, normalement sinon), *Pote* (toujours familier) ou *Sobre* (réponses courtes, sans blague).
+  « Re ! » si on l'a déjà salué dans les 2 dernières heures.
+- **Ressentis** : « je suis crevé » (temps de roulage, conseil de pause), « j'ai froid » / « ça
+  caille » (température, conseil), « j'ai eu peur » (rassure, conseille de ralentir — aucune détection
+  de chute). Ces tournures passent avant les questions, comme les avis.
+- **Suites** après une question : « et là ? » (même question, valeur à jour), « et le max ? », « et en
+  moyenne ? » (vitesse, PWM, puissance…).
+- **Petits plus** : « motive-moi », « je rentre » (bilan de la sortie), « il est quelle heure »,
+  « quel jour on est », « plus fort / moins fort » (volume de la voix ±10 %), « tais-toi » / « chut »
+  (coupe les remarques spontanées jusqu'à la fin de la sortie ; il ne peut pas couper une phrase en
+  cours, le micro étant fermé pendant qu'il parle), « t'as quel âge », « t'es une IA », « tu m'aimes ».
+- **Identité** : « qui es-tu », « qui est ton créateur », « qui t'a créé », « comment tu as été créé » :
+  il a été créé par **XtremTrott, alias Psyko**, pour **Xtremwheel**, à partir du projet libre WheelLog.
+  Si le prénom réglé est celui du créateur, il le reconnaît (« C'est toi ! »). Prononciation : les noms
+  sont lus « Extrême Trott » et « Extrême Wheel » (`VoiceChat.forSpeech`).
+- **Records personnels** : vitesse max et plus longue sortie, gardés sur le téléphone (préférences
+  `xtremwheel_voice_chat`), mis à jour à chaque minute de roulage et à chaque réponse.
+- **Remarques spontanées** (option, désactivée par défaut) : bienvenue au départ, nouveau record de
+  vitesse (une fois par sortie), batterie à 50 % et 30 %, pause conseillée à chaque heure de roulage,
+  tous les 10 km. Une remarque par minute au plus ; « tais-toi » les coupe.
+- Code : `voice/VoiceChat.kt` (phrases et réponses, code pur testé dans `VoiceChatTest`),
+  `voice/VoiceChatSession.kt` (fenêtre de conversation, mémoire, records, réglages), branché dans
+  `VoiceCommands.handle` (après les commandes/questions) et `RangeLearner.onRidingMinute`.
+  Réponses de conversation toujours audibles (on s'est adressé à l'assistant).
+
+## Parler à l'assistant sans roue
+
+- **Bouton micro** dans la barre du haut (à côté du Bluetooth), roue connectée ou non. Masquable :
+  *Commandes vocales › Bouton micro dans la barre*.
+  - **Appui court** : écoute d'une phrase (commande, question ou conversation).
+  - **Appui long** : active / coupe l'écoute permanente ; coche ou décoche aussi les réglages
+    « Écoute permanente pendant la session » et « Aussi appli ouverte, sans roue » (l'écran des
+    paramètres suit les préférences). Vibration + « Je t'écoute en continu » / « Écoute permanente
+    coupée » (message à l'écran en silencieux). Micro refusé : les réglages repassent sur « coupée ».
+  - **Couleur** : micro à la couleur d'accent du thème si l'écoute permanente est active, blanc sinon.
+  - Code : `menu_voice_action.xml` (actionLayout), `MainActivity.setupVoiceButton` /
+    `styleVoiceButton`, `VoiceCommands.toggleContinuous` / `onPermissionResult`.
+- **Écoute permanente « Aussi appli ouverte, sans roue »** (désactivée par défaut, sous l'écoute
+  permanente) : le micro écoute tant que l'appli est à l'écran, et s'arrête dès qu'elle passe en
+  arrière-plan (`VoiceCommands.setAppVisible`, appelé par MainActivity onResume / onStop).
+- **Enchaînement** : après une réponse de conversation lancée par le micro ou un geste, le micro se
+  rouvre une fois la phrase finie (petite vibration), sans message si l'on se tait ; 6 relances au
+  plus. Pas de relance après une commande ou une question simple.
+- **Anti-écho** : ce que le micro entend pendant que l'assistant parle (ou dans la seconde qui suit)
+  est ignoré (`VoiceSpeaker.heardItself`), pour qu'il ne réponde pas à ses propres phrases.
+- **Message d'ouverture** (`voice/VoiceWelcome.kt`, réglage *Message de bienvenue*, activé par
+  défaut) : salut selon l'heure, le prénom et le ton, météo récente si connue, astuce « micro » les
+  3 premières fois. Pas si l'appli a été quittée il y a moins de 30 min, ni en mode silencieux /
+  vibreur, ni si les réponses parlées sont coupées. Texte : `VoiceChat.openingGreeting`.
+- Les commandes qui agissent sur la roue (phare, klaxon, bridage) restent refusées sans roue.
+
+## Écran allumé (téléphone comme écran de bord)
+
+*Paramètres › Application › Écran principal* (`utils/ScreenKeeper.kt`) :
+
+- **Écran allumé** : Système (défaut, veille normale), Pendant la session (roue connectée), Toujours
+  (appli ouverte), Veille après 5 / 10 / 30 min sans toucher l'écran. Simple drapeau
+  `FLAG_KEEP_SCREEN_ON` de MainActivity (rien en arrière-plan), recalculé à la connexion de la roue,
+  au retour dans l'appli, à la fermeture des paramètres et à chaque toucher.
+- **Afficher sans déverrouiller** (désactivé par défaut) : `setShowWhenLocked` ; aller dans une
+  autre appli demande toujours le déverrouillage.
+
+## Montre : micro direct, écoute continue, haut-parleur (app montre 1.0.8)
+
+Groupe *Oreillette, casque, intercom* (`companion/WatchLink.kt`, montre `voice/WatchVoice.kt`) :
+
+- **Écoute de la montre** : Automatique (directe si possible, sinon écran Google), Directe
+  (Wear OS 3+, `SpeechRecognizer` de la montre, sans l'écran Google), Écran Google (toutes montres,
+  ancien fonctionnement). La description affiche l'état annoncé par la montre (écoute directe,
+  micro autorisé). Le micro de la montre est demandé sur la montre à la première écoute directe.
+- **Écoute continue par la montre** : avec *Micro de l'assistant = Montre*, l'écoute permanente
+  passe par la montre (appli montre ouverte, écoute directe) et le téléphone n'écoute plus. Montre
+  fermée, déconnectée, sans écoute directe ou micro refusé : le téléphone reprend tout seul, avec un
+  message. Phrases envoyées en `voice_loop_text|` (pas de message d'échec, anti-écho).
+- **Voix de l'assistant sur** : Téléphone / oreillette (défaut), Montre, Automatique (montre sauf
+  oreillette / intercom connecté). Le téléphone synthétise le WAV (même voix et réglages), l'envoie
+  par `ChannelClient` (`/xw_speak`), la montre le joue et répond `speak_done` ; micro de la montre
+  coupé pendant la phrase. Montre injoignable : lecture sur le téléphone. Bips d'alarme inchangés.
+- **Météo sur la montre** : données envoyées dès la connexion de la montre (avant : seulement à la
+  météo suivante ou avec la roue), relues à chaque ouverture de l'appli montre, heure du téléphone
+  sans roue, renvoi chaque minute sans roue.
+- Nécessite le bouton montre activé (liaison `WearOs`). Une app montre < 1.0.8 n'annonce rien :
+  ancien fonctionnement.
+- **Montre reconnue sans roue (1.0.9)** : la montre compte comme connectée dès que son appli
+  s'ouvre et s'annonce (`voice_caps`), plus seulement sur réponse au ping. Tant qu'elle n'a pas
+  répondu, le téléphone la relance toutes les 15 s. Avant, sans roue, la montre restait
+  « injoignable » et le micro comme la voix repassaient sur le téléphone.
+- **Vibration de l'appui long** : la montre vibre quand l'écoute directe démarre. Quand c'est
+  finalement le téléphone qui écoute, la montre vibre et affiche « Micro du téléphone ».
+- **Écoute de la montre plus robuste (1.0.10)** : reconnaissance hors ligne d'abord ; à la
+  première erreur hors ligne (langue française absente, fréquent sur Galaxy Watch), la montre
+  repasse en ligne et le mémorise. Délai croissant entre les essais (0,4 s → 5 s) avant d'abandonner
+  l'écoute continue. Le code d'erreur exact (`voice_err|N`) est envoyé au téléphone : affiché dans
+  « Écoute de la montre interrompue (code N) » ou « Micro du téléphone (N) », et journalisé.
+- **Appli montre active poignet baissé (1.0.11)** : `AmbientLifecycleObserver` (androidx.wear) ;
+  poignet baissé, l'appli n'est plus mise en pause (retour au cadran) mais passe en affichage
+  simplifié (vitesse blanche sur noir, unité, heure, batterie), donc l'écoute et la voix de la montre
+  continuent. Réglage téléphone *Préférences montre › Appli montre active poignet baissé*
+  (`wear_keep_active`, défaut oui, envoyé avec les pages : `keep_active`). Nécessite « Écran toujours
+  allumé » sur la montre.
+- **Montre en français (1.0.12)** : titres des pages de données traduits (Température, Courant,
+  Tension, Puissance, Distance) et alertes de la roue en français (« Alerte température »…).
+  Poignet baissé : unité écrite « km/h » (ou « mph »), heure prise sur la montre (le téléphone ne
+  l'envoie qu'avec une roue connectée), batterie de la roue quand elle est connue.
+- Galaxy Watch (Samsung) : le haut-parleur fonctionne. L'écoute directe dépend du service de
+  reconnaissance vocale exposé par la montre ; sans lui, c'est l'écran Google.
+
+## Blocs et affichage horizontal
+
+- **Marges du texte des blocs** (`ThemeSkin.textRightInset`, `iconShift(style, rect)`) : 9 % à
+  droite pour tous les styles ; Capsule : d'après le rayon des bouts arrondis (icône décalée hors de
+  l'arrondi gauche) ; Métal : + bord acier ; Barre latérale : + trait. Le texte trop long rétrécit.
+- **Horizontal** :
+  - marges gauche / droite identiques (la plus grande des deux, encoche de caméra comprise) :
+    écouteur d'insets sur la racine de `MainActivity` ;
+  - compteur centré, taille d'après la hauteur moins les marges du haut et du bas (avant : marges gauche / droite par erreur) ;
+  - deux colonnes de même largeur, à égale distance du compteur, calées sur sa hauteur ;
+  - valeur et libellé ramenés à la hauteur du bloc (62 %) et centrés ensemble ;
+  - fond du thème recadré pour que son anneau soit à mi-hauteur, autour du compteur.
+- Le vertical ne change pas (hors marges ci-dessus).
+
+## Rangement des réglages
+
+- **Affichage** (`displayScreen`) : thème, styles, jour / nuit, unités, vue principale, écran
+  (mise en veille, écran verrouillé), météo, compteur, pages.
+- **Voix et sons** (`voiceScreen`) : micro et sortie audio, commandes et réponses vocales, voix de
+  l'assistant, sons de connexion, bips.
+- **Préférences montre** : en plus, lancement automatique de la montre, appli active poignet baissé,
+  écoute de la montre, voix sur la montre (`watchWearPrefs`).
+- **Paramètres généraux** (`applicationScreen`) : connexion, actions tactiles, système.
+- Clés de préférences inchangées : les valeurs existantes sont conservées.
+
+## Micro « Intercom / écouteurs » et écouteurs filaires
+
+- Micro de l'assistant : Automatique, Montre, Téléphone, **Intercom / écouteurs** (`headset` : micro
+  Bluetooth toujours, écoute permanente comprise ; téléphone s'ils sont débranchés).
+- Une écoute faite par le téléphone prend le micro de l'intercom Bluetooth dans tous les modes sauf
+  Téléphone (en Montre : secours quand l'appli montre est fermée).
+- Écouteurs filaires (jack, USB-C : `TYPE_WIRED_HEADSET`, `TYPE_WIRED_HEADPHONES`, `TYPE_USB_HEADSET`)
+  comptés comme des écouteurs : en Automatique, ils passent avant la montre pour la voix et le micro
+  (`AudioRoute.headsetName`, `watchMicFor`, `useHeadsetMic`, testés).
+
+## Voix de l'assistant
+
+*Paramètres › Application › Questions et réponses vocales* (sous « Réponses parlées ») :
+
+- **Voix de l'assistant** : « Automatique » (par défaut, meilleure voix française installée, comme
+  avant) ou une voix précise du téléphone, numérotée « Voix 1 (France) », « Voix 2 (Canada) »…
+  (Android ne dit pas si elle est masculine ou féminine). Uniquement des voix installées, sans
+  réseau. Si la voix choisie est désinstallée, retour automatique : l'assistant n'est jamais muet.
+- **Style de voix** : Normal, Grave, Robot (raccourcis qui règlent hauteur + débit) ou Personnalisé.
+- **Hauteur de la voix** : de 0,5 (grave) à 1,6 (aiguë).
+- **Écouter cette voix** : l'assistant se présente (« Salut, c'est X, prêt à rouler ? »).
+- **Installer d'autres voix** : ouvre l'écran Android « Synthèse vocale » ; la liste est relue au retour.
+- S'applique à tout ce qui parle (alertes, réponses, conversation), sans changer la sortie audio.
+- Code : `voice/VoiceStyle.kt` (pur, testé dans `VoiceStyleTest`), `VoiceSpeaker.listVoices` /
+  `applyVoice`, préférences `tts_voice` et `tts_pitch`.
+
 ## Météo en direct
 
 Réglages : *Paramètres › Application › Écran principal › Afficher la météo* (désactivée par défaut).
@@ -381,6 +580,63 @@ redémarrage) et la montre suit automatiquement.
   que l'APK contenait bien la nouvelle (vérifié : le même APK sous un autre paquet affichait le X).
   La version debug utilise donc désormais le suffixe `.dev` (`com.xtremwheel.euc.dev`, téléphone et
   montre). Le paquet définitif `com.xtremwheel.euc` affiche bien la nouvelle icône.
+
+## Style du compteur
+
+Réglage : *Paramètres › Application › Style du compteur*, juste sous *Thème* (préférence
+`gauge_style`, enum `utils/GaugeStyle.kt`, dessin dans `views/WheelView.kt`). Chaque style prend
+automatiquement les couleurs du thème choisi, sur les 14 thèmes (dégradé d'accent et chiffres métal
+des thèmes animés via `ThemeSkin`, couleurs d'origine sinon). Blocs d'infos, fonds, alertes et
+données ne changent pas.
+
+| Style | Ce qui est dessiné |
+|---|---|
+| Rond (classique, par défaut) | Arc 270° d'origine + anneau intérieur batterie / température |
+| Digital géant | Pas d'arc : chiffre agrandi (×1,4), unité dessous ; valeur et barre de PWM au-dessus |
+| Double anneau (vitesse + PWM) | Arc de vitesse + anneau intérieur de PWM (0 à 100 %) et ligne « PWM actuel / max » |
+| Segments LED | 28 gros segments : couleur du thème, puis orange à 62 % et rouge à 82 % du cadran |
+
+- Couleur du PWM (barre, anneau, texte) : 2e couleur du thème (`ThemeSkin.secondary` : orange pour
+  Carbone, magenta/violet pour Synthwave…, argent pour les thèmes d'une seule couleur) tant que le PWM
+  est sous *Couleur PWM début*, puis la couleur d'alerte PWM habituelle. Thème d'origine : couleur
+  d'alerte PWM directement.
+- Digital et Double anneau n'ont plus l'anneau batterie / température : afficher ces valeurs dans les
+  blocs d'infos si besoin. Les options *PWM court* et *Inverser vitesse / PWM* restent prises en compte.
+- Nom de la roue en Digital : il n'est plus tracé en arc (il chevauchait la ligne PWM une fois la roue
+  connectée) mais en ligne droite, centré au-dessus de la ligne PWM (`drawDigitalWheelName`), réduit
+  si le nom est long. Les autres styles gardent le nom en arc d'origine.
+- **Montre** (app montre 1.0.7, versionCode 8) : le style choisi est envoyé avec le thème et les
+  pages (`Constants.wearOsGaugeStyleData`, Data Layer, renvoyé dès que le réglage change) et
+  mémorisé sur la montre ; `wearos/.../views/MainView.kt` dessine les mêmes 4 styles aux couleurs
+  du thème (rond en segments comme le téléphone, Digital avec barre de PWM en bas, Double anneau
+  avec l'anneau intérieur de PWM, LED 24 segments). Un ancien téléphone n'envoie rien → style rond.
+- Le journal de débogage (`FileLoggingTree`, version debug uniquement) ne fait plus planter l'appli
+  quand le fichier de l'heure existe déjà dans Téléchargements (relances répétées).
+
+## Style des cadres
+
+Réglage : *Paramètres › Application › Style des cadres*, sous *Style du compteur* (préférence
+`frame_style`, `utils/FrameStyle.kt`). Il change les cadres des blocs de données **et** de la barre
+du haut (heure + icônes) des thèmes animés ; le thème d'origine n'a pas de cadres et reste inchangé.
+
+| Style | Rendu |
+|---|---|
+| Néon biseauté (défaut) | Cadre d'origine : coins coupés, bord lumineux, rayures d'accent |
+| Sans cadre | Texte seul avec ombre noire marquée (lisible sur les fonds chargés) ; barre : léger voile sombre |
+| Verre dépoli | Coins arrondis, voile clair, liseré d'accent en haut |
+| Coins HUD | Seulement les 4 coins + repères au milieu, style viseur |
+| Barre latérale | Trait d'accent côté bord de l'écran, fond en fondu ; barre du haut : trait en bas |
+| Capsule dégradée | Forme pilule, bord en dégradé des couleurs du thème |
+| Plaque métal | Cadre acier brossé avec 4 vis, écran sombre bordé de l'accent |
+
+- Couleurs : celles du thème (`ThemeSkin.boxColor`), alternées par colonne pour les thèmes à deux
+  couleurs (Carbone, Synthwave, Abyss, Sunset).
+- Les icônes des blocs (drapeau à damier, éclair, thermomètre…) restent dans tous les styles ;
+  `ThemeSkin.iconShift` les écarte un peu du trait (Barre latérale) ou du bord acier (Plaque métal).
+- Dessin : `ThemeSkin.drawBox` (blocs, bitmap logiciel mis en cache avec le style dans la clé, donc
+  aucun coût par mise à jour) et `ThemeSkin.drawFrame` partagé avec `ThemeBarDrawable` (barre du
+  haut, cartes et écrans parcours ; halos sans flou car la vue est accélérée). Changement appliqué
+  dès le retour sur l'écran principal.
 
 ## Application montre Wear OS : installation et mises à jour
 
@@ -488,6 +744,15 @@ manifeste fusionné (tâche `stripTestOnly<Variante>`, API `SingleArtifact.MERGE
 l'assistant installe avec `cmd package install -t`. Vérification :
 `aapt2 dump xmltree --file AndroidManifest.xml app/build/generated/assets/embedWearApkDebug/wear/xtremwheel-wear.apk`
 ne doit pas afficher `testOnly`.
+
+## Écran de démarrage
+
+Sous Android 12 et plus, l'écran de démarrage est dessiné par le système. Le thème `SplashTheme` (`res/values-v31/originalTheme.xml`) lui donne :
+- un fond bleu nuit (`splash_screen_bg`, #070C16), assorti au thème carbone ;
+- le X néon en grand, sans disque derrière (`drawable/splash_icon.xml`, qui réduit `splash.png` pour tenir dans le cercle visible) ;
+- le nom « XTREMWHEEL EUC » en bas (`drawable-xxhdpi/splash_brand.png`, rendu avec la police de l'app).
+
+Sous Android 11 et moins, l'écran reste `splash_bg` (le X sur le fond de l'app).
 
 ## Notification
 

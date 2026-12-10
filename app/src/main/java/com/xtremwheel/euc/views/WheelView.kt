@@ -15,6 +15,8 @@ import com.xtremwheel.euc.*
 import com.xtremwheel.euc.DialogHelper.setBlackIcon
 import com.xtremwheel.euc.utils.Alarms
 import com.xtremwheel.euc.utils.Calculator
+import com.xtremwheel.euc.utils.FrameStyle
+import com.xtremwheel.euc.utils.GaugeStyle
 import com.xtremwheel.euc.utils.MathsUtil.dpToPx
 import com.xtremwheel.euc.utils.MathsUtil.kmToMiles
 import com.xtremwheel.euc.utils.MathsUtil.kmToMilesMultiplier
@@ -469,7 +471,8 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         // Account for padding
         val xPad = (paddingLeft + paddingRight).toFloat()
         val ww = if (landscape) {
-            h.toFloat() - xPad
+            // Horizontal : la place du compteur est la hauteur (marges du haut et du bas).
+            h.toFloat() - (paddingTop + paddingBottom).toFloat()
         } else {
             w.toFloat() - xPad
         }
@@ -548,13 +551,30 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
 
     private fun drawTextBox(header: String, value: String, canvas: Canvas, rect: RectF, paint: Paint, paintDescription: Paint) {
         var x = rect.centerX()
-        val y = rect.centerY() - boxInnerPadding
+        var y = rect.centerY() - boxInnerPadding
+        // Horizontal : blocs plats ; valeur et libellé ramenés à la hauteur du bloc et centrés
+        // ensemble (en vertical, disposition inchangée).
+        var labelY = y + boxTextSize * 0.7f
+        val valueSize0 = paint.textSize
+        val labelSize0 = paintDescription.textSize
+        if (width > height) {
+            val valueH = paint.textSize * 0.74f
+            val labelH = paintDescription.textSize * 0.74f
+            val gap = valueH * 0.22f
+            val total = valueH + gap + labelH
+            val room = rect.height() * 0.62f
+            val k = if (total > room) room / total else 1f
+            paint.textSize = valueSize0 * k
+            paintDescription.textSize = labelSize0 * k
+            y = rect.centerY() - total * k / 2f + valueH * k
+            labelY = y + (gap + labelH) * k
+        }
         var maxW = rect.width() * 0.9f
         // Thèmes animés avec icône : le texte se centre dans la place restant à droite de l'icône.
         if (skin != null && blockIcons.containsKey(header)) {
             val (ix, s) = iconGeometry(rect)
             val textLeft = ix + s * 0.5f + rect.width() * 0.03f
-            val textRight = rect.right - rect.width() * 0.06f
+            val textRight = rect.right - (skin?.textRightInset(frameStyle, rect) ?: rect.width() * 0.06f)
             x = (textLeft + textRight) / 2f
             maxW = textRight - textLeft
         }
@@ -564,20 +584,24 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         val wValue = paint.measureText(value)
         if (wValue > maxW) paint.textSize = valueSize * maxW / wValue
         canvas.drawText(value, x, y, paint)
-        paint.textSize = valueSize
+        paint.textSize = valueSize0
         paint.shader = null
         // Libellé trop long : réduit pour rester dans son bloc.
         val size = paintDescription.textSize
         val wLabel = paintDescription.measureText(header)
         if (wLabel > maxW) paintDescription.textSize = size * maxW / wLabel
-        canvas.drawText(header, x, y + boxTextSize * 0.7f, paintDescription)
-        paintDescription.textSize = size
+        canvas.drawText(header, x, labelY, paintDescription)
+        paintDescription.textSize = labelSize0
     }
 
     /** Position (centre x) et taille de l'icône d'un bloc, à gauche, après le coin biseauté. */
+    /** Style des cadres utilisé pour le dernier rendu des blocs (décalage des icônes). */
+    private var frameStyle = FrameStyle.Neon
+
     private fun iconGeometry(rect: RectF): Pair<Float, Float> {
         val s = min(rect.height() * 0.36f, rect.width() * 0.17f)
-        return Pair(rect.left + rect.width() * 0.07f + s / 2f, s)
+        val shift = skin?.iconShift(frameStyle, rect) ?: 0f
+        return Pair(rect.left + rect.width() * 0.07f + s / 2f + shift, s)
     }
 
     /** Icône de chaque bloc d'info (par libellé) ; le booléen ajoute le repère « maximum ». */
@@ -632,12 +656,16 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         var rows = (countBlocks / cols.toFloat() + 0.499f).roundToInt()
         boxRects = arrayOfNulls((cols + 1) * rows)
         if (landscape) {
+            // Horizontal : deux colonnes de même largeur, à égale distance du compteur centré, et
+            // calées sur sa hauteur (de son bord haut à son bord bas).
             var boxTop = paddingTop.toFloat()
-            val boxH = (h - boxTop - paddingBottom) / rows.toFloat() - boxInnerPadding
-            val boxW = (w - oaDiameter - paddingRight) / cols.toFloat() - outerStrokeWidth
+            val boxH = (h - boxTop - paddingBottom - boxInnerPadding * (rows - 1)) / rows.toFloat()
+            val gaugeOuter = oaDiameter + outerStrokeWidth
+            val side = minOf(paddingLeft, paddingRight).toFloat()
+            val boxW = ((w - gaugeOuter - side * 2) / cols.toFloat() - boxInnerPadding).coerceAtLeast(1f)
             var i = 0
-            val boxLeft = paddingLeft.toFloat()
-            val boxLeft2 = w - boxW - paddingRight
+            val boxLeft = side
+            val boxLeft2 = w - boxW - side
             for (row in 0 until rows) {
                 boxRects[i++] = RectF(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH)
                 boxRects[i++] = RectF(boxLeft2, boxTop, boxLeft2 + boxW, boxTop + boxH)
@@ -694,13 +722,15 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
             // Même taille que le bitmap des blocs (toujours > 0), pas la taille courante de la vue.
             val fw = mTextBoxesBitmap!!.width
             val fh = mTextBoxesBitmap!!.height
-            val key = "${fw}x$fh-${skin.spec}-${titles.joinToString("|")}"
+            val frame = FrameStyle.fromInt(appConfig.frameStyleInt)
+            frameStyle = frame
+            val key = "${fw}x$fh-${skin.spec}-$frame-${titles.joinToString("|")}"
             if (skinFrames == null || skinFramesKey != key) {
                 skinFrames?.recycle()
                 skinFrames = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888).also { bmp ->
                     val c = Canvas(bmp)
                     for (k in 0 until countBlocks) boxRects[k]?.let { r ->
-                        skin.drawBox(c, r, k)
+                        skin.drawBox(c, r, k, frame)
                         // Icône du bloc (même cache que les cadres : aucun coût par mise à jour).
                         blockIcons[titles.getOrNull(k)]?.let { (icon, max) ->
                             val (ix, s) = iconGeometry(r)
@@ -711,7 +741,7 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
                 skinFramesKey = key
             }
             mCanvas!!.drawBitmap(skinFrames!!, 0f, 0f, null)
-            skin.styleBoxText(paint, paintDescription)
+            skin.styleBoxText(paint, paintDescription, frame)
         }
         try {
             var i = 0
@@ -797,9 +827,14 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         //################# DRAW OUTER ARC ###################
         //####################################################
         val skin = ensureSkin()
-        skin?.drawRingFrame(canvas, outerArcRect, outerStrokeWidth)
+        val style = if (isInEditMode) GaugeStyle.Round else GaugeStyle.fromInt(appConfig.gaugeStyleInt)
+        val pwmNow = WheelData.getInstance().calculatedPwm
+        if (style != GaugeStyle.Digital) skin?.drawRingFrame(canvas, outerArcRect, outerStrokeWidth)
         outerArcPaint.color = skin?.dimArcColor ?: getColorEx(R.color.wheelview_arc_dim)
-        canvas.drawArc(outerArcRect, 144f, 252f, false, outerArcPaint)
+        // Digital : pas d'arc ; LED : le fond est dessiné segment par segment (drawLedArc).
+        if (style == GaugeStyle.Round || style == GaugeStyle.DualRing) {
+            canvas.drawArc(outerArcRect, 144f, 252f, false, outerArcPaint)
+        }
         // Thèmes animés : segments en dégradé d'accent (null), sauf PWM / valeur négative (couleur d'origine).
         var skinArcColor: Int? = null
         if (pwmOnDial) {
@@ -814,32 +849,40 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
             }
         }
         currentDial = abs(currentDial)
-        if (skin != null) {
-            skin.drawArcGlow(canvas, outerArcRect, outerStrokeWidth, currentDial * 2.25f, skinArcColor)
-            if (skinArcColor == null) outerArcPaint.shader = skin.arcShader(outerArcRect)
-        }
-        //###########TEST purp
-        //currentSpeed = (int) Math.round(( mCurrent /(10*mMaxSpeed)) * 112);
-        //########### <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<,
-        for (i in 0 until currentDial) {
-            val value = (144 + i * 2.25).toFloat()
-            canvas.drawArc(outerArcRect, value, 1.5f, false, outerArcPaint)
+        if (style == GaugeStyle.Led) {
+            drawLedArc(canvas, skin, skinArcColor, currentDial)
+        } else if (style != GaugeStyle.Digital) {
+            if (skin != null) {
+                skin.drawArcGlow(canvas, outerArcRect, outerStrokeWidth, currentDial * 2.25f, skinArcColor)
+                if (skinArcColor == null) outerArcPaint.shader = skin.arcShader(outerArcRect)
+            }
+            //###########TEST purp
+            //currentSpeed = (int) Math.round(( mCurrent /(10*mMaxSpeed)) * 112);
+            //########### <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<,
+            for (i in 0 until currentDial) {
+                val value = (144 + i * 2.25).toFloat()
+                canvas.drawArc(outerArcRect, value, 1.5f, false, outerArcPaint)
+            }
         }
         outerArcPaint.shader = null
 
         //####################################################
         //################# DRAW INNER ARC ###################
         //####################################################
-        innerArcPaint.color = getColorEx(R.color.wheelview_arc_dim)
-        canvas.drawArc(innerArcRect, 144f, 90f, false, innerArcPaint)
-        canvas.drawArc(innerArcRect, 306f, 90f, false, innerArcPaint)
-        innerArcPaint.color = getColorEx(R.color.wheelview_battery_dial)
-        for (i in 0..111) {
-            if (i == targetBatteryLowest) innerArcPaint.color = getColorEx(R.color.wheelview_battery_low_dial)
-            if (i == currentTemperature) innerArcPaint.color = getColorEx(R.color.wheelview_temperature_dial)
-            if (i < currentBattery || i >= currentTemperature) {
-                val value = 144 + i * 2.25f
-                canvas.drawArc(innerArcRect, value, 1.5f, false, innerArcPaint)
+        if (style == GaugeStyle.DualRing) {
+            drawPwmRing(canvas, skin, pwmNow, pwmColor)
+        } else if (style != GaugeStyle.Digital) {
+            innerArcPaint.color = getColorEx(R.color.wheelview_arc_dim)
+            canvas.drawArc(innerArcRect, 144f, 90f, false, innerArcPaint)
+            canvas.drawArc(innerArcRect, 306f, 90f, false, innerArcPaint)
+            innerArcPaint.color = getColorEx(R.color.wheelview_battery_dial)
+            for (i in 0..111) {
+                if (i == targetBatteryLowest) innerArcPaint.color = getColorEx(R.color.wheelview_battery_low_dial)
+                if (i == currentTemperature) innerArcPaint.color = getColorEx(R.color.wheelview_temperature_dial)
+                if (i < currentBattery || i >= currentTemperature) {
+                    val value = 144 + i * 2.25f
+                    canvas.drawArc(innerArcRect, value, 1.5f, false, innerArcPaint)
+                }
             }
         }
 
@@ -853,26 +896,32 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         if (appConfig.swapSpeedPwm) textPaint.color = pwmColor
         else if (!appConfig.pwmBasedAlarms && alarm1Speed * 10 > 0 && mSpeed >= alarm1Speed * 10) textPaint.color = getColorEx(R.color.accent)
         else { textPaint.color = getColorEx(R.color.wheelview_speed_text); normalSpeedColor = true }
-        textPaint.textSize = speedTextSize
+        // Digital : chiffre agrandi (aucun arc autour), même centre que le style rond.
+        val speedScale = if (style == GaugeStyle.Digital) DIGITAL_SPEED_SCALE else 1f
+        textPaint.textSize = speedTextSize * speedScale
+        val speedHeight = speedTextRect.height() * speedScale
+        val speedBottom = speedTextRect.centerY() + speedHeight / 2f
         val mainText: String = if (appConfig.swapSpeedPwm) WheelData.getInstance().calculatedPwm.roundToInt().toString() else speedString
         // Thèmes animés : chiffres effet métal + halo (la couleur d'alerte reste prioritaire).
-        if (skin != null && normalSpeedColor) skin.styleSpeedText(textPaint, speedTextRect.top, speedTextRect.bottom)
-        canvas.drawText(mainText, outerArcRect.centerX(), speedTextRect.centerY() + speedTextRect.height() / 2f, textPaint)
+        if (skin != null && normalSpeedColor) skin.styleSpeedText(textPaint, speedBottom - speedHeight, speedBottom)
+        canvas.drawText(mainText, outerArcRect.centerX(), speedBottom, textPaint)
         skin?.resetText(textPaint)
         textPaint.textSize = speedTextKPHSize
         val metric = if (appConfig.useMph) resources.getString(R.string.mph) else resources.getString(R.string.kmh)
 
-        if (appConfig.useShortPwm || isInEditMode) {
+        if (style == GaugeStyle.Digital && !appConfig.swapSpeedPwm) {
+            drawDigitalFooter(canvas, skin, metric, speedBottom, speedHeight, pwmNow, pwmColor)
+        } else if (appConfig.useShortPwm || isInEditMode || style == GaugeStyle.DualRing) {
             textPaint.textSize = speedTextKPHSize * 1.2f
             if (!appConfig.swapSpeedPwm) {
                 val pwm = String.format("%02.0f%% / %02.0f%%", WheelData.getInstance().calculatedPwm, WheelData.getInstance().maxPwm)
-                textPaint.color = pwmColor
-                canvas.drawText(pwm, outerArcRect.centerX(), speedTextRect.bottom + speedTextKPHHeight * 3.3f, textPaint)
+                textPaint.color = if (style == GaugeStyle.DualRing) pwmAccent(skin, pwmNow, pwmColor) else pwmColor
+                canvas.drawText(pwm, outerArcRect.centerX(), speedBottom + speedTextKPHHeight * 3.3f, textPaint)
                 textPaint.color = getColorEx(R.color.wheelview_text)
             } else {
                 val spd = speedString + metric
                 textPaint.color = getColorEx(R.color.wheelview_text)
-                canvas.drawText(spd, outerArcRect.centerX(), speedTextRect.bottom + speedTextKPHHeight * 3.3f, textPaint)
+                canvas.drawText(spd, outerArcRect.centerX(), speedBottom + speedTextKPHHeight * 3.3f, textPaint)
             }
         } else {
             textPaint.color = getColorEx(R.color.wheelview_text)
@@ -882,7 +931,8 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         //####################################################
         //######## DRAW BATTERY AND TEMPERATURE TEXT #########
         //####################################################
-        if (WheelData.getInstance().isConnected) {
+        // Seulement quand l'anneau intérieur batterie / température est affiché.
+        if (WheelData.getInstance().isConnected && (style == GaugeStyle.Round || style == GaugeStyle.Led)) {
             textPaint.textSize = innerArcTextSize
             canvas.save()
             if (width > height) canvas.rotate(144 + currentBattery * 2.25f - 180, innerArcRect.centerX(), innerArcRect.centerY()) else canvas.rotate(144 + currentBattery * 2.25f - 180, innerArcRect.centerY(), innerArcRect.centerX())
@@ -914,7 +964,14 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         }
 
         // Wheel name
-        canvas.drawTextOnPath(mWheelModel, modelTextPath!!, 0f, 0f, modelTextPaint)
+        if (style == GaugeStyle.Digital) {
+            // Digital : le haut de l'écran porte la ligne PWM ; le nom passe en ligne droite au-dessus.
+            val bottom = if (!appConfig.swapSpeedPwm) digitalNameBottom
+                else speedBottom - speedHeight - speedTextKPHHeight * 0.8f
+            drawDigitalWheelName(canvas, bottom)
+        } else {
+            canvas.drawTextOnPath(mWheelModel, modelTextPath!!, 0f, 0f, modelTextPaint)
+        }
 
         // Draw text blocks bitmap
         drawTextBlocksBitmap(canvas)
@@ -938,6 +995,106 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
         }
         if (!isInEditMode) drawWeather(canvas)
     }
+
+    // region Styles de compteur (Paramètres › Application › Style du compteur)
+    private val gaugeBarPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val gaugeBarRect = RectF()
+
+    /** Couleur du PWM : 2e couleur du thème tant qu'il est bas, puis la couleur d'alerte PWM. */
+    private fun pwmAccent(skin: ThemeSkin?, pwm: Double, pwmColor: Int): Int =
+        if (skin != null && pwm < appConfig.colorPwmStart) skin.secondary else pwmColor
+
+    /** LED : gros segments couleur du thème, orange puis rouge près du maximum du cadran. */
+    private fun drawLedArc(canvas: Canvas, skin: ThemeSkin?, skinArcColor: Int?, dial: Int) {
+        val lit = dial / 112f
+        val step = 252f / LED_SEGMENTS
+        val baseColor = outerArcPaint.color
+        val dimColor = skin?.dimArcColor ?: getColorEx(R.color.wheelview_arc_dim)
+        skin?.drawArcGlow(canvas, outerArcRect, outerStrokeWidth, dial * 2.25f, skinArcColor)
+        for (k in 0 until LED_SEGMENTS) {
+            val t = (k + 0.5f) / LED_SEGMENTS
+            outerArcPaint.shader = null
+            when {
+                t > lit -> outerArcPaint.color = dimColor
+                t >= LED_RED_FROM -> outerArcPaint.color = LED_RED
+                t >= LED_ORANGE_FROM -> outerArcPaint.color = LED_ORANGE
+                skin != null && skinArcColor == null -> outerArcPaint.shader = skin.arcShader(outerArcRect)
+                else -> outerArcPaint.color = baseColor
+            }
+            canvas.drawArc(outerArcRect, 144f + k * step, step * 0.72f, false, outerArcPaint)
+        }
+        outerArcPaint.shader = null
+    }
+
+    /** Double anneau : l'anneau intérieur montre le PWM (0 à 100 %) au lieu de batterie / température. */
+    private fun drawPwmRing(canvas: Canvas, skin: ThemeSkin?, pwm: Double, pwmColor: Int) {
+        innerArcPaint.color = skin?.dimArcColor ?: getColorEx(R.color.wheelview_arc_dim)
+        canvas.drawArc(innerArcRect, 144f, 252f, false, innerArcPaint)
+        val ticks = (pwm.coerceIn(0.0, 100.0) * 1.12).roundToInt()
+        innerArcPaint.color = pwmAccent(skin, pwm, pwmColor)
+        for (i in 0 until ticks) {
+            canvas.drawArc(innerArcRect, 144 + i * 2.25f, 1.5f, false, innerArcPaint)
+        }
+    }
+
+    /**
+     * Digital : unité sous le chiffre géant ; valeur et barre de PWM au-dessus (le haut de l'anneau
+     * est libre, le bas touche les blocs d'infos).
+     */
+    private fun drawDigitalFooter(canvas: Canvas, skin: ThemeSkin?, metric: String, speedBottom: Float, speedHeight: Float, pwm: Double, pwmColor: Int) {
+        val cx = outerArcRect.centerX()
+        textPaint.color = getColorEx(R.color.wheelview_text)
+        textPaint.textSize = speedTextKPHSize
+        canvas.drawText(metric, cx, speedBottom + speedTextKPHHeight * 1.7f, textPaint)
+
+        val barW = oaDiameter * 0.5f
+        val barH = speedTextKPHHeight * 0.55f
+        val top = speedBottom - speedHeight - speedTextKPHHeight * 1.8f
+        val radius = barH / 2f
+        gaugeBarRect.set(cx - barW / 2f, top, cx + barW / 2f, top + barH)
+        gaugeBarPaint.color = skin?.dimArcColor ?: getColorEx(R.color.wheelview_arc_dim)
+        canvas.drawRoundRect(gaugeBarRect, radius, radius, gaugeBarPaint)
+        val color = pwmAccent(skin, pwm, pwmColor)
+        val fill = (pwm / 100.0).coerceIn(0.0, 1.0).toFloat()
+        if (fill > 0f) {
+            gaugeBarRect.right = gaugeBarRect.left + max(barH, barW * fill)
+            gaugeBarPaint.color = color
+            canvas.drawRoundRect(gaugeBarRect, radius, radius, gaugeBarPaint)
+        }
+        textPaint.color = color
+        textPaint.textSize = speedTextKPHSize * 1.1f
+        val text = String.format(Locale.US, "PWM %02.0f%% / %02.0f%%", pwm, WheelData.getInstance().maxPwm)
+        val pwmBaseline = top - speedTextKPHHeight * 0.6f
+        canvas.drawText(text, cx, pwmBaseline, textPaint)
+        textPaint.color = getColorEx(R.color.wheelview_text)
+        // Bas de la zone libre au-dessus de la ligne PWM (pour le nom de la roue).
+        digitalNameBottom = pwmBaseline - speedTextKPHHeight * 1.1f - speedTextKPHHeight * 0.5f
+    }
+
+    /** Bas de la zone réservée au nom de la roue en style Digital (calculé par drawDigitalFooter). */
+    private var digitalNameBottom = 0f
+
+    /**
+     * Style Digital : nom de la roue en ligne droite, centré, dont la base est à [bottom]. Taille
+     * réduite si le nom est long ou si la place manque sous le haut du compteur ; rien n'est
+     * dessiné s'il ne reste pas de place lisible.
+     */
+    private fun drawDigitalWheelName(canvas: Canvas, bottom: Float) {
+        if (mWheelModel.isBlank()) return
+        val size0 = modelTextPaint.textSize
+        val maxW = oaDiameter * 0.6f
+        var size = speedTextKPHSize
+        val w = modelTextPaint.apply { textSize = size }.measureText(mWheelModel)
+        if (w > maxW) size *= maxW / w
+        val room = bottom - outerArcRect.top
+        if (size > room) size = room
+        if (size >= speedTextKPHSize * 0.45f) {
+            modelTextPaint.textSize = size
+            canvas.drawText(mWheelModel, outerArcRect.centerX(), bottom, modelTextPaint)
+        }
+        modelTextPaint.textSize = size0
+    }
+    // endregion
 
     // region Habillage des thèmes animés (Xtremwheel)
     private var skin: ThemeSkin? = null
@@ -1193,5 +1350,15 @@ class WheelView(context: Context, attrs: AttributeSet?) : View(context, attrs), 
             gestureDetector.onTouchEvent(event)
             true
         }
+    }
+
+    private companion object {
+        /** Taille du chiffre en style Digital (par rapport au style rond). */
+        const val DIGITAL_SPEED_SCALE = 1.4f
+        const val LED_SEGMENTS = 28
+        const val LED_ORANGE_FROM = 0.62f
+        const val LED_RED_FROM = 0.82f
+        const val LED_ORANGE = 0xFFFF9D2E.toInt()
+        const val LED_RED = 0xFFFF3B30.toInt()
     }
 }

@@ -69,6 +69,18 @@ fun startScreen(
         androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(12.dp))
         xwCard {
         clickablePref(
+            name = stringResource(R.string.display_settings_title),
+            themeIcon = ThemeIconEnum.SettingsBlocks,
+        ) {
+            onSelect(SettingsScreenEnum.Display.name)
+        }
+        clickablePref(
+            name = stringResource(R.string.voice_settings_title),
+            themeIcon = ThemeIconEnum.SettingsConnectionSound,
+        ) {
+            onSelect(SettingsScreenEnum.Voice.name)
+        }
+        clickablePref(
             name = stringResource(R.string.speed_settings_title),
             themeIcon = ThemeIconEnum.SettingsSpeedometer,
         ) {

@@ -63,7 +63,9 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
             putInt(Constants.wearOsAlarmData, Alarms.alarm)
             putLong(Constants.wearOsTimestampData, wd.lastLifeData)
             val sdf = SimpleDateFormat("HH:mm", Locale.US)
-            putString(Constants.wearOsTimeStringData, sdf.format(Date(wd.lastLifeData)))
+            // Sans roue (ou avant la première donnée) : heure du téléphone, pas une heure figée.
+            val liveTime = if (wd.isConnected && wd.lastLifeData > 0) wd.lastLifeData else System.currentTimeMillis()
+            putString(Constants.wearOsTimeStringData, sdf.format(Date(liveTime)))
             // Météo compacte (vide si désactivée ou pas encore reçue → rien n'est affiché sur la montre)
             val weather = com.xtremwheel.euc.weather.WeatherService.current
             putString(Constants.wearOsWeatherData,
@@ -81,7 +83,25 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
             }
     }
 
+    /** Sans roue connectée, rien ne déclenche d'envoi : heure et météo renvoyées chaque minute. */
+    private var idleTicker: Job? = null
+
+    private fun startIdleTicker() {
+        idleTicker?.cancel()
+        idleTicker = backgroundScope.launch {
+            while (true) {
+                delay(60_000L)
+                if (isConnected && WheelData.getInstance()?.isConnected != true) {
+                    try { sendUpdateData() } catch (e: Exception) { Timber.w(e, "[wear] envoi impossible") }
+                }
+            }
+        }
+    }
+
     fun stop() {
+        idleTicker?.cancel()
+        WatchLink.onDisconnected()
+        com.xtremwheel.euc.voice.VoiceCommands.onWatchStateChanged(context)
         sendMessage(Constants.wearOsFinishMessage)
         removeMessageListener()
         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
@@ -106,14 +126,43 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
                 }
                 return
             }
+            // Micro direct / écoute continue / haut-parleur de la montre (app montre ≥ 1.0.8).
+            when {
+                text.startsWith(Constants.wearOsVoiceCapsPrefix) -> {
+                    // L'appli montre vient de s'ouvrir : elle est donc joignable, même sans roue.
+                    if (!isConnected) onWatchConnected()
+                    WatchLink.onCaps(text)
+                    com.xtremwheel.euc.voice.VoiceCommands.onWatchStateChanged(context)
+                    return
+                }
+                text == Constants.wearOsVoiceClosedMessage -> {
+                    WatchLink.onClosed()
+                    com.xtremwheel.euc.voice.VoiceSpeaker.onWatchDone()
+                    com.xtremwheel.euc.voice.VoiceCommands.onWatchStateChanged(context)
+                    return
+                }
+                text.startsWith(Constants.wearOsVoiceLoopTextPrefix) -> {
+                    val hypotheses = text.removePrefix(Constants.wearOsVoiceLoopTextPrefix).split('\n').filter { it.isNotBlank() }
+                    com.xtremwheel.euc.voice.VoiceCommands.handleExternal(context, hypotheses, fromLoop = true)
+                    return
+                }
+                text.startsWith(Constants.wearOsVoiceErrorPrefix) -> {
+                    WatchLink.onError(text.removePrefix(Constants.wearOsVoiceErrorPrefix))
+                    return
+                }
+                text.startsWith(Constants.wearOsVoiceLoopFailPrefix) -> {
+                    WatchLink.onLoopFail(text.removePrefix(Constants.wearOsVoiceLoopFailPrefix))
+                    com.xtremwheel.euc.voice.VoiceCommands.onWatchStateChanged(context)
+                    return
+                }
+                text == Constants.wearOsSpeakDoneMessage -> {
+                    com.xtremwheel.euc.voice.VoiceSpeaker.onWatchDone()
+                    return
+                }
+            }
             when (text) {
                 // TODO: localization
-                Constants.wearOsPongMessage  -> {
-                    Toast.makeText(context,"Montre Wear OS connectée avec succès !", Toast.LENGTH_LONG).show()
-                    isConnected = true
-                    sendUpdatePages()
-                    sendPingJob.cancel()
-                }
+                Constants.wearOsPongMessage  -> onWatchConnected()
                 Constants.wearOsHornMessage -> SomeUtil.playBeep()
                 Constants.wearOsLightMessage -> WheelData.getInstance().adapter?.switchFlashlight()
                 Constants.wearOsLimiterMessage -> {
@@ -135,11 +184,32 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
                 Constants.wearOsVoiceUnavailableMessage -> {
                     // Montre sans micro ni saisie vocale : micro du téléphone (ou de l'intercom).
                     watchVoiceDone()
+                    phoneMicNotice()
                     com.xtremwheel.euc.voice.VoiceCommands.listenOnce(context)
                 }
                 else -> Timber.wtf("Unknown message from wear")
             }
         }
+    }
+
+    /**
+     * Montre reconnue (réponse au ping, ou annonce de l'appli montre à son ouverture) : avant, seule
+     * la réponse au ping comptait, et sans roue connectée le ping n'était presque jamais renvoyé.
+     */
+    private fun onWatchConnected() {
+        if (!isConnected) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                Toast.makeText(context, "Montre Wear OS connectée avec succès !", Toast.LENGTH_LONG).show()
+            }
+        }
+        isConnected = true
+        Timber.i("[wear] montre reconnue")
+        WatchLink.sender = { msg -> sendMessage(msg) }
+        sendUpdatePages()
+        // Données (météo, heure) tout de suite, sans attendre la roue ou la météo suivante.
+        sendUpdateData()
+        sendPingJob.cancel()
+        startIdleTicker()
     }
 
     /** Geste reçu de la montre : action réglée dans les paramètres du téléphone, puis réponse. */
@@ -157,9 +227,12 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
 
     /** Bridage mis en attente depuis la montre : la prévenir quand il est finalement appliqué. */
     private fun armDeferredLimiterNotice() {
+        // Roue qui refuse la vitesse demandée (vérifiée quelques secondes après) : prévenir la montre.
+        SpeedLimiter.onVerifyFailed = { msg -> sendMessage(Constants.wearOsTapResultPrefix + "0|" + msg) }
         if (!SpeedLimiter.isPending()) return
         SpeedLimiter.onDeferredApplied = { result ->
             if (result is SpeedLimiter.Result.Activated) sendMessage(Constants.wearOsLimiterOnMessage)
+            if (result is SpeedLimiter.Result.Restored) sendMessage(Constants.wearOsLimiterOffMessage)
         }
     }
 
@@ -176,9 +249,18 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
             delay(2_500)
             if (!watchVoiceAcked) withContext(Dispatchers.Main) {
                 Timber.i("[voice] pas de réponse de la montre : micro du téléphone")
+                phoneMicNotice()
                 com.xtremwheel.euc.voice.VoiceCommands.listenOnce(context)
             }
         }
+    }
+
+    /** Le geste de la montre est bien pris en compte (vibration), mais c'est le téléphone qui écoute. */
+    private fun phoneMicNotice() {
+        val code = WatchLink.lastError
+        WatchLink.lastError = 0
+        val label = context.getString(R.string.watch_gesture_phone_mic) + if (code != 0) " ($code)" else ""
+        sendMessage(Constants.wearOsTapResultPrefix + "1|" + label)
     }
 
     private fun watchVoiceDone() {
@@ -198,6 +280,13 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
             // then an attempt to launch it
             if (!isConnected) {
                 sendMessage("", Constants.wearOsStartPath)
+            }
+            // Tant que la montre n'a pas répondu (roue absente, appli montre ouverte plus tard) :
+            // nouveau ping toutes les 15 s, sans relancer l'appli montre.
+            while (!isConnected) {
+                delay(15_000L)
+                ensureActive()
+                if (!isConnected) sendMessage(Constants.wearOsPingMessage)
             }
         }
         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
@@ -232,7 +321,9 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        if (key == Constants.wearPages || key == context.getString(R.string.app_theme)) {
+        if (key == Constants.wearPages || key == context.getString(R.string.app_theme) ||
+            key == context.getString(R.string.gauge_style) || key == "voice_watch_mode" ||
+            key == "wear_keep_active") {
             sendUpdatePages()
         }
     }
@@ -255,6 +346,9 @@ class WearOs(var context: Context): MessageClient.OnMessageReceivedListener, Sha
                     putString(Constants.wearOsPagesData, legacy.serialize())
                     putString(Constants.wearOsPagesV2Data, pages.serialize())
                     putInt(Constants.wearOsThemeData, appConfig.appThemeInt)
+                    putInt(Constants.wearOsGaugeStyleData, appConfig.gaugeStyleInt)
+                    putString(Constants.wearOsVoiceModeData, appConfig.voiceWatchMode)
+                    putBoolean(Constants.wearOsKeepActiveData, appConfig.wearKeepActive)
                     putLong(Constants.wearOsTimestampData, System.currentTimeMillis())
                 }
                 val request = dataRequest.asPutDataRequest()

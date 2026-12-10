@@ -98,6 +98,64 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
     }
     // endregion
 
+    // region Style du compteur (choisi sur le téléphone, même dessin que le compteur du téléphone)
+    /** 0 rond, 1 digital, 2 double anneau, 3 LED (valeurs de GaugeStyle côté téléphone). */
+    var gaugeStyle: Int = STYLE_ROUND
+        set(value) { field = value; invalidate() }
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val barRect = RectF()
+
+    /** Couleur du PWM : 2e couleur du thème (argent si une seule couleur), puis orange et rouge. */
+    private fun pwmColor(spec: com.xtremwheel.euc.shared.theme.ThemeSpec?, pwm: Int): Int = when {
+        pwm >= wd.alarmFactor2 -> LED_RED
+        pwm >= wd.alarmFactor1 -> LED_ORANGE
+        spec != null -> if (spec.dualColor) spec.accent2 else SILVER
+        else -> context.getColor(R.color.teal_200)
+    }
+
+    /** Arc actif en segments (comme le téléphone) : dégradé du thème ou couleur d'origine. */
+    private fun drawTickArc(canvas: Canvas, spec: com.xtremwheel.euc.shared.theme.ThemeSpec?, dial: Int, negative: Boolean) {
+        outerArcPaint.color = dimColor()
+        canvas.drawArc(outerArcRect, 144f, 252f, false, outerArcPaint)
+        if (spec != null && !negative) {
+            outerArcPaint.shader = themeArcShader(spec)
+            outerArcPaint.color = Color.WHITE
+        } else {
+            outerArcPaint.color = context.getColor(if (negative) R.color.negative_dial else R.color.positive_dial)
+        }
+        for (i in 0 until dial) canvas.drawArc(outerArcRect, 144f + i * 2.25f, 1.5f, false, outerArcPaint)
+        outerArcPaint.shader = null
+    }
+
+    /** LED : gros segments couleur du thème, puis orange et rouge près du maximum du cadran. */
+    private fun drawLedArc(canvas: Canvas, spec: com.xtremwheel.euc.shared.theme.ThemeSpec?, dial: Int, negative: Boolean) {
+        val lit = dial / 112f
+        val step = 252f / LED_SEGMENTS
+        for (k in 0 until LED_SEGMENTS) {
+            val t = (k + 0.5f) / LED_SEGMENTS
+            outerArcPaint.shader = null
+            when {
+                t > lit -> outerArcPaint.color = dimColor()
+                t >= LED_RED_FROM -> outerArcPaint.color = LED_RED
+                t >= LED_ORANGE_FROM -> outerArcPaint.color = LED_ORANGE
+                spec != null && !negative -> { outerArcPaint.shader = themeArcShader(spec); outerArcPaint.color = Color.WHITE }
+                else -> outerArcPaint.color = context.getColor(if (negative) R.color.negative_dial else R.color.positive_dial)
+            }
+            canvas.drawArc(outerArcRect, 144f + k * step, step * 0.72f, false, outerArcPaint)
+        }
+        outerArcPaint.shader = null
+    }
+
+    /** Double anneau : l'anneau intérieur montre le PWM (0 à 100 %). */
+    private fun drawPwmRing(canvas: Canvas, spec: com.xtremwheel.euc.shared.theme.ThemeSpec?, pwm: Int) {
+        innerArcPaint.color = dimColor()
+        canvas.drawArc(innerArcRect, 144f, 252f, false, innerArcPaint)
+        innerArcPaint.color = pwmColor(spec, pwm)
+        val ticks = (pwm.coerceIn(0, 100) * 1.12f).roundToInt()
+        for (i in 0 until ticks) canvas.drawArc(innerArcRect, 144f + i * 2.25f, 1.5f, false, innerArcPaint)
+    }
+    // endregion
+
     init {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         keepScreenOn = true
@@ -190,23 +248,16 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
         //################# DRAW OUTER ARC ###################
         //####################################################
         val spec = theme
+        val style = gaugeStyle
         outerArcPaint.shader = null
-        outerArcPaint.color = dimColor()
-        canvas.drawArc(outerArcRect, 144f, 252f, false, outerArcPaint)
         val negative = currentDial < 0
-        currentDial = abs(currentDial)
-        if (spec != null && !negative) {
-            // Arc actif en dégradé du thème, avec un halo large et transparent dessous.
-            outerArcPaint.shader = themeArcShader(spec)
-            outerArcPaint.color = Color.WHITE
-            canvas.drawArc(outerArcRect, 144f, currentDial * 2.25f, false, outerArcPaint)
-            outerArcPaint.shader = null
-        } else {
-            outerArcPaint.color = if (!negative) context.getColor(R.color.positive_dial)
-                else context.getColor(R.color.negative_dial)
-            canvas.drawArc(outerArcRect, 144f, currentDial * 2.25f, false, outerArcPaint)
+        currentDial = min(abs(currentDial), 112)
+        when (style) {
+            STYLE_DIGITAL -> Unit // pas d'arc : chiffre géant
+            STYLE_LED -> drawLedArc(canvas, spec, currentDial, negative)
+            else -> drawTickArc(canvas, spec, currentDial, negative)
         }
-        if (spec != null) {
+        if (spec != null && style != STYLE_DIGITAL) {
             // Cerclages fins (bord du cadran) : le fond du thème reste visible entre les deux.
             val half = outerArcPaint.strokeWidth / 2f
             val r = outerArcRect.width() / 2f
@@ -221,31 +272,36 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
         //####################################################
         //################# DRAW INNER ARC ###################
         //####################################################
-        innerArcPaint.color = dimColor()
-        canvas.drawArc(innerArcRect, 144f, 90f, false, innerArcPaint)
-        canvas.drawArc(innerArcRect, 306f, 90f, false, innerArcPaint)
-
-        val batteryValue = MathUtils.clamp(wd.battery, 0, 100) * 90f / 100f
-        val batteryLowestValue = MathUtils.clamp(wd.batteryLowest, 0, wd.battery) * 90f / 100f
-        innerArcPaint.color = context.getColor(R.color.battery_dial)
-        canvas.drawArc(innerArcRect, 144f, batteryValue, false, innerArcPaint)
-        innerArcPaint.color = context.getColor(R.color.battery_low_dial)
-        canvas.drawArc(
-            innerArcRect,
-            144f + batteryValue,
-            batteryLowestValue - batteryValue,
-            false,
-            innerArcPaint
-        )
-
-        // 0 - max | -90 - min
-        val value = MathUtils.clamp(wd.temperature.value, 0.0, 80.0).toFloat() / 2f * 2.25f - 90f
-        if (wd.temperature.value > 0) {
-            innerArcPaint.color = if (spec != null) withAlpha(lighten(spec.accent), 0xD9) else context.getColor(R.color.temperature_dial)
-            canvas.drawArc(innerArcRect, 306 - value, 90 + value, false, innerArcPaint)
-        } else {
+        val pwmNow = wd.pwm.value.toInt()
+        if (style == STYLE_DUAL_RING) {
+            drawPwmRing(canvas, spec, pwmNow)
+        } else if (style != STYLE_DIGITAL) {
             innerArcPaint.color = dimColor()
+            canvas.drawArc(innerArcRect, 144f, 90f, false, innerArcPaint)
             canvas.drawArc(innerArcRect, 306f, 90f, false, innerArcPaint)
+
+            val batteryValue = MathUtils.clamp(wd.battery, 0, 100) * 90f / 100f
+            val batteryLowestValue = MathUtils.clamp(wd.batteryLowest, 0, wd.battery) * 90f / 100f
+            innerArcPaint.color = context.getColor(R.color.battery_dial)
+            canvas.drawArc(innerArcRect, 144f, batteryValue, false, innerArcPaint)
+            innerArcPaint.color = context.getColor(R.color.battery_low_dial)
+            canvas.drawArc(
+                innerArcRect,
+                144f + batteryValue,
+                batteryLowestValue - batteryValue,
+                false,
+                innerArcPaint
+            )
+
+            // 0 - max | -90 - min
+            val value = MathUtils.clamp(wd.temperature.value, 0.0, 80.0).toFloat() / 2f * 2.25f - 90f
+            if (wd.temperature.value > 0) {
+                innerArcPaint.color = if (spec != null) withAlpha(lighten(spec.accent), 0xD9) else context.getColor(R.color.temperature_dial)
+                canvas.drawArc(innerArcRect, 306 - value, 90 + value, false, innerArcPaint)
+            } else {
+                innerArcPaint.color = dimColor()
+                canvas.drawArc(innerArcRect, 306f, 90f, false, innerArcPaint)
+            }
         }
 
         //####################################################
@@ -262,11 +318,17 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
                 R.color.speed_text
             }
         )
-        textPaint.textSize = speedTextSize
+        val speedScale = if (style == STYLE_DIGITAL) DIGITAL_SPEED_SCALE else 1f
+        val speedHeight = speedTextRect.height() * speedScale
+        val speedBottom = speedTextRect.centerY() + speedHeight / 2f
+        val speedTop = speedBottom - speedHeight
+        // Décalage des lignes sous le chiffre (batterie / température) quand il est agrandi.
+        val belowShift = speedBottom - (speedTextRect.centerY() + speedTextRect.height() / 2f)
+        textPaint.textSize = speedTextSize * speedScale
         val alarm = wd.alarmCurrent || wd.alarmSpeed || wd.alarmTemp
         if (spec != null && !alarm) {
             // Chiffres métal brossé, inclinés, halo d'accent (comme le compteur du téléphone).
-            textPaint.shader = LinearGradient(0f, speedTextRect.top, 0f, speedTextRect.bottom,
+            textPaint.shader = LinearGradient(0f, speedTop, 0f, speedBottom,
                 intArrayOf(0xFFFFFFFF.toInt(), 0xFFD9DCE1.toInt(), 0xFF8E939B.toInt(), 0xFFE8EAED.toInt(), 0xFFB5B9C0.toInt()),
                 floatArrayOf(0f, 0.35f, 0.55f, 0.75f, 1f), Shader.TileMode.CLAMP)
             textPaint.textSkewX = -0.12f
@@ -275,7 +337,7 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
         canvas.drawText(
             speedString,
             outerArcRect.centerX(),
-            speedTextRect.centerY() + speedTextRect.height() / 2,
+            speedBottom,
             textPaint
         )
 
@@ -293,7 +355,7 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
         canvas.drawText(
             timeLine,
             outerArcRect.centerX(),
-            speedTextRect.top - speedTextRect.height() / 3f,
+            speedTop - speedTextRect.height() / 3f,
             textPaint
         )
 
@@ -306,7 +368,7 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
             canvas.drawText(
                 bestBatteryString,
                 batteryTextRect.centerX(),
-                batteryTextRect.centerY(),
+                batteryTextRect.centerY() + belowShift,
                 textPaint
             )
             val temperatureString =
@@ -314,13 +376,13 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
             canvas.drawText(
                 temperatureString,
                 temperatureTextRect.centerX(),
-                temperatureTextRect.centerY(),
+                temperatureTextRect.centerY() + belowShift,
                 textPaint
             )
         }
 
         // PWM
-        val pwm = wd.pwm.value.toInt()
+        val pwm = pwmNow
         textPaint.color = if (spec != null && pwm in 0..10) lighten(spec.accent) else context.getColor(
             when (pwm) {
                 in 0..10 -> R.color.teal_200
@@ -329,7 +391,23 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
                 else -> R.color.green
             }
         )
-        canvas.drawText("pwm", centerX, centerY + centerY / 1.15f, textPaint)
+        if (style == STYLE_DIGITAL) {
+            // Digital : barre de PWM à la place du mot « pwm » (couleurs du thème puis alerte).
+            val barW = oaDiameter * 0.34f
+            val barH = innerStrokeWidth * 0.45f
+            val y = centerY + centerY / 1.15f - barH
+            barRect.set(centerX - barW / 2f, y, centerX + barW / 2f, y + barH)
+            barPaint.color = dimColor()
+            canvas.drawRoundRect(barRect, barH / 2f, barH / 2f, barPaint)
+            val fill = pwm.coerceIn(0, 100) / 100f
+            if (fill > 0f) {
+                barRect.right = barRect.left + max(barH, barW * fill)
+                barPaint.color = pwmColor(spec, pwm)
+                canvas.drawRoundRect(barRect, barH / 2f, barH / 2f, barPaint)
+            }
+        } else {
+            canvas.drawText("pwm", centerX, centerY + centerY / 1.15f, textPaint)
+        }
         textPaint.textSize *= 2.8f
         canvas.drawText(
             String.format(Locale.US, "%02d", pwm),
@@ -378,4 +456,18 @@ class MainView(context: Context, attrs: AttributeSet?, var wd: WearData) : View(
                 sendMessage(context, Constants.wearOsGestureLongMessage)
             }
         })
+
+    companion object {
+        const val STYLE_ROUND = 0
+        const val STYLE_DIGITAL = 1
+        const val STYLE_DUAL_RING = 2
+        const val STYLE_LED = 3
+        private const val DIGITAL_SPEED_SCALE = 1.25f
+        private const val LED_SEGMENTS = 24
+        private const val LED_ORANGE_FROM = 0.62f
+        private const val LED_RED_FROM = 0.82f
+        private const val LED_ORANGE = 0xFFFF9D2E.toInt()
+        private const val LED_RED = 0xFFFF3B30.toInt()
+        private const val SILVER = 0xFFE6EAF0.toInt()
+    }
 }

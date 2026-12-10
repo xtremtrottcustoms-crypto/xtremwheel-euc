@@ -28,11 +28,18 @@ class WearActivity : FragmentActivity(),
     private var wd = WearData()
     private var toast: Toast? = null
     private lateinit var binding: ActivityWearBinding
+    /** Micro direct, écoute en boucle et haut-parleur pour l'assistant du téléphone. */
+    private lateinit var voice: com.xtremwheel.euc.voice.WatchVoice
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupViews()
+        voice = com.xtremwheel.euc.voice.WatchVoice(this).also {
+            it.googleInput = { startVoiceInput() }
+            it.mode = getSharedPreferences(PREFS, MODE_PRIVATE).getString(Constants.wearOsVoiceModeData, "auto") ?: "auto"
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setupAmbient()
         vibrate(this, longArrayOf(0, 100))
         // for test
 //        Timer().scheduleAtFixedRate(object : TimerTask() {
@@ -51,6 +58,9 @@ class WearActivity : FragmentActivity(),
         Wearable.getDataClient(this).addListener(this)
         Wearable.getMessageClient(this).addListener(this)
         readCurrentPages()
+        readCurrentData()
+        voice.registerChannel()
+        voice.onResume()
         // Mise à jour reçue du téléphone pendant que l'app était fermée : la proposer une fois.
         if (com.xtremwheel.euc.update.WearUpdate.hasPending(this)) {
             startActivity(android.content.Intent(this, com.xtremwheel.euc.update.WearUpdateActivity::class.java))
@@ -70,6 +80,8 @@ class WearActivity : FragmentActivity(),
         themeBackground()?.stop()
         // Écran Trace : la localisation s'arrête quand l'app n'est plus affichée (batterie).
         TraceTracker.stop()
+        voice.onPause()
+        voice.unregisterChannel()
         Wearable.getMessageClient(this).removeListener(this)
         Wearable.getDataClient(this).removeListener(this)
     }
@@ -83,6 +95,7 @@ class WearActivity : FragmentActivity(),
         binding = ActivityWearBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applyTheme(getSharedPreferences(PREFS, MODE_PRIVATE).getInt(Constants.wearOsThemeData, 0))
+        mMainRecyclerAdapter.gaugeStyle = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(Constants.wearOsGaugeStyleData, 0)
         recyclerView = binding.recyclerView.apply {
             // Aligns the first and last items on the list vertically centered on the screen.
             isEdgeItemsCenteringEnabled = true
@@ -114,11 +127,15 @@ class WearActivity : FragmentActivity(),
                 // TODO: Localization
                 Constants.wearOsPingMessage -> {
                     sendMessage(this, Constants.wearOsPongMessage)
+                    voice.sendCaps()
                     showAToast("connected!")
                     vibrate(this, longArrayOf(0, 100))
                 }
                 Constants.wearOsFinishMessage -> finish()
-                Constants.wearOsVoiceStartMessage -> startVoiceInput()
+                Constants.wearOsVoiceStartMessage -> voice.startOnce()
+                Constants.wearOsVoiceLoopOnMessage -> voice.startLoop()
+                Constants.wearOsVoiceLoopOffMessage -> voice.stopLoop()
+                Constants.wearOsSpeakStopMessage -> voice.stopPlayer(sendDone = true)
                 Constants.wearOsLimiterOnMessage -> {
                     vibrate(this, longArrayOf(0, 60))
                     showAToast("25 km/h")
@@ -144,7 +161,7 @@ class WearActivity : FragmentActivity(),
         }
     }
 
-    private fun applyData(map: DataMap) {
+    private fun applyData(map: DataMap, alarms: Boolean = true) {
         try {
             wd.apply {
                 speed.apply {
@@ -186,15 +203,15 @@ class WearActivity : FragmentActivity(),
                 alarmFactor2 = map.getInt(Constants.wearOsAlarmFactor2Data, 90)
             }
             mMainRecyclerAdapter.updateScreen()
-            if (wd.alarmTemp || wd.alarmSpeed || wd.alarmCurrent) {
+            if (inAmbient) updateAmbientView()
+            if (alarms && (wd.alarmTemp || wd.alarmSpeed || wd.alarmCurrent)) {
                 vibrate(this, longArrayOf(0, 500, 50, 300))
-                // TODO: localization
                 showAToast(
-                    when {
-                        wd.alarmTemp -> "temperature"
-                        wd.alarmCurrent -> "current"
-                        else -> "speed"
-                    }
+                    getString(when {
+                        wd.alarmTemp -> R.string.alarm_temperature
+                        wd.alarmCurrent -> R.string.alarm_current
+                        else -> R.string.alarm_speed
+                    })
                 )
             }
         } catch (ex: Exception) {
@@ -246,6 +263,27 @@ class WearActivity : FragmentActivity(),
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(Constants.wearOsThemeData, themeId).apply()
             applyTheme(themeId)
         }
+        // Appli active poignet baissé (réglage du téléphone) : pris en compte en relançant l'écran.
+        if (map.containsKey(Constants.wearOsKeepActiveData)) {
+            val keep = map.getBoolean(Constants.wearOsKeepActiveData, true)
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_KEEP_ACTIVE, true) != keep) {
+                prefs.edit().putBoolean(KEY_KEEP_ACTIVE, keep).apply()
+                if (keep != (ambientObserver != null)) recreate()
+            }
+        }
+        // Méthode d'écoute de la montre (réglage du téléphone).
+        if (map.containsKey(Constants.wearOsVoiceModeData)) {
+            val mode = map.getString(Constants.wearOsVoiceModeData, "auto") ?: "auto"
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(Constants.wearOsVoiceModeData, mode).apply()
+            if (::voice.isInitialized) voice.mode = mode
+        }
+        // Style du compteur choisi sur le téléphone (même dessin que le compteur du téléphone).
+        if (map.containsKey(Constants.wearOsGaugeStyleData)) {
+            val style = map.getInt(Constants.wearOsGaugeStyleData, 0)
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(Constants.wearOsGaugeStyleData, style).apply()
+            if (::mMainRecyclerAdapter.isInitialized) mMainRecyclerAdapter.gaugeStyle = style
+        }
         val pagesString = map.getString(Constants.wearOsPagesV2Data)
             ?: map.getString(Constants.wearOsPagesData, "")
         if (pagesString != "") {
@@ -256,6 +294,7 @@ class WearActivity : FragmentActivity(),
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_PAGES, pagesString).apply()
             val newAdapter = MainRecyclerAdapter(newPages, wd).also { wireTrace(it) }
             newAdapter.theme = ThemeSpec.fromId(getSharedPreferences(PREFS, MODE_PRIVATE).getInt(Constants.wearOsThemeData, 0))
+            newAdapter.gaugeStyle = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(Constants.wearOsGaugeStyleData, 0)
             recyclerView.swapAdapter(newAdapter, false)
             mMainRecyclerAdapter = newAdapter
             updateTrace()
@@ -320,6 +359,106 @@ class WearActivity : FragmentActivity(),
             }
     }
 
+    /**
+     * Relit les dernières données envoyées par le téléphone (heure, météo, valeurs) : sinon, une
+     * montre ouverte après l'envoi reste vide jusqu'au prochain changement. Sans alarme rejouée.
+     */
+    private fun readCurrentData() {
+        val uri = android.net.Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME)
+            .path(Constants.wearOsDataItemPath).build()
+        Wearable.getDataClient(this).getDataItems(uri, DataClient.FILTER_LITERAL)
+            .addOnSuccessListener { items ->
+                try {
+                    items.map { DataMapItem.fromDataItem(it).dataMap }
+                        .maxByOrNull { it.getLong(Constants.wearOsTimestampData, 0L) }
+                        ?.let { applyData(it, alarms = false) }
+                } catch (e: Exception) {
+                    android.util.Log.w("XwWear", "données illisibles", e)
+                } finally {
+                    items.release()
+                }
+            }
+    }
+
+    // region Toujours affiché (poignet baissé)
+    /**
+     * Poignet baissé : au lieu d'être mise en pause (retour au cadran), l'appli passe en affichage
+     * simplifié et économe (vitesse en blanc sur noir) ; elle reste active, donc l'écoute et la voix
+     * de la montre continuent. Nécessite « Écran toujours allumé » sur la montre.
+     */
+    private var ambientObserver: androidx.wear.ambient.AmbientLifecycleObserver? = null
+    private var inAmbient = false
+    private var ambientLayer: android.widget.LinearLayout? = null
+    private var ambientSpeed: android.widget.TextView? = null
+    private var ambientInfo: android.widget.TextView? = null
+
+    private val ambientCallback = object : androidx.wear.ambient.AmbientLifecycleObserver.AmbientLifecycleCallback {
+        override fun onEnterAmbient(ambientDetails: androidx.wear.ambient.AmbientLifecycleObserver.AmbientDetails) {
+            inAmbient = true
+            themeBackground()?.stop()
+            ambientLayer?.visibility = android.view.View.VISIBLE
+            updateAmbientView()
+        }
+
+        override fun onUpdateAmbient() {
+            updateAmbientView()
+        }
+
+        override fun onExitAmbient() {
+            inAmbient = false
+            ambientLayer?.visibility = android.view.View.GONE
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) themeBackground()?.start()
+            mMainRecyclerAdapter.updateScreen()
+        }
+    }
+
+    private fun setupAmbient() {
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_KEEP_ACTIVE, true)) return
+        try {
+            val speed = android.widget.TextView(this).apply {
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 60f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+            }
+            val info = android.widget.TextView(this).apply {
+                setTextColor(0xFFAAAAAA.toInt())
+                textSize = 16f
+                gravity = android.view.Gravity.CENTER
+            }
+            val layer = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER
+                setBackgroundColor(android.graphics.Color.BLACK)
+                isClickable = true // rien ne passe aux pages dessous
+                visibility = android.view.View.GONE
+                addView(speed)
+                addView(info)
+            }
+            binding.root.addView(layer, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+            ambientLayer = layer
+            ambientSpeed = speed
+            ambientInfo = info
+            ambientObserver = androidx.wear.ambient.AmbientLifecycleObserver(this, ambientCallback).also {
+                lifecycle.addObserver(it)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("XwWear", "mode toujours affiché indisponible", e)
+        }
+    }
+
+    private fun updateAmbientView() {
+        ambientSpeed?.text = String.format(Locale.FRANCE, "%.0f", wd.speed.value)
+        // Unité lisible (« kmh » reçu du téléphone → « km/h »), heure de la montre (le téléphone
+        // n'envoie l'heure qu'avec la roue) et batterie de la roue si elle est connue.
+        val unit = if (wd.mainUnit.contains("mph", ignoreCase = true)) "mph" else "km/h"
+        val time = java.text.SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date())
+        ambientInfo?.text = listOf(unit, time, if (wd.battery > 0) "${wd.battery} %" else "")
+            .filter { it.isNotBlank() }.joinToString("  ·  ")
+    }
+    // endregion
+
     // region Écran Trace
     private var permissionAsked = false
     private var isResumedNow = false
@@ -350,6 +489,10 @@ class WearActivity : FragmentActivity(),
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == com.xtremwheel.euc.voice.WatchVoice.REQUEST_MIC) {
+            voice.onPermissionResult(grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return
+        }
         if (requestCode == REQUEST_LOCATION) {
             updateTrace()
             mMainRecyclerAdapter.updateScreen()
@@ -379,6 +522,7 @@ class WearActivity : FragmentActivity(),
     companion object {
         private const val PREFS = "xtremwheel_wear_theme"
         private const val KEY_PAGES = "pages"
+        private const val KEY_KEEP_ACTIVE = "keep_active"
         private const val REQUEST_LOCATION = 41
     }
 }

@@ -248,6 +248,8 @@ class MainActivity : AppCompatActivity() {
             else -> {}
         }
         mConnectionState = connectionState
+        // Écran allumé « pendant la session » : suit la connexion de la roue.
+        Handler(Looper.getMainLooper()).postDelayed({ com.xtremwheel.euc.utils.ScreenKeeper.update(this) }, 600)
         isWheelSearch = wheelSearch
         setMenuIconStates()
     }
@@ -562,6 +564,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         miBand?.isVisible = appConfig.mainMenuButtons.contains("miband")
+        mMenu?.findItem(R.id.miVoice)?.isVisible = appConfig.voiceMicButton
+        styleVoiceButton()
         miWatch?.isVisible = appConfig.mainMenuButtons.contains("watch")
         mMenu?.findItem(R.id.miReset)?.isVisible = appConfig.mainMenuButtons.contains("reset")
 
@@ -673,6 +677,15 @@ class MainActivity : AppCompatActivity() {
         } else {
             // на xml
             setContentView(binding.root)
+            // Horizontal : la caméra (encoche) ne réserve de la place que d'un côté ; même marge
+            // des deux côtés pour que compteur, barre et blocs restent centrés sur l'écran.
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+                val sideInset = maxOf(bars.left, bars.right)
+                v.setPadding(sideInset, bars.top, sideInset, bars.bottom)
+                androidx.core.view.WindowInsetsCompat.CONSUMED
+            }
         }
 
         ElectroClub.instance.apply {
@@ -776,7 +789,10 @@ class MainActivity : AppCompatActivity() {
         com.xtremwheel.euc.weather.WeatherService.start(this)
         com.xtremwheel.euc.theme.ThemeBackgrounds.resume(this)
         styleLiveMapMenuItem()
+        com.xtremwheel.euc.voice.VoiceCommands.setAppVisible(this, true)
         com.xtremwheel.euc.voice.VoiceCommands.sync(this, fromForeground = true)
+        com.xtremwheel.euc.voice.VoiceWelcome.onAppResumed(this)
+        com.xtremwheel.euc.utils.ScreenKeeper.onResume(this)
         if (bluetoothService != null && mConnectionState != bluetoothService!!.connectionState && isWheelSearch != bluetoothService!!.isWheelSearch) {
             setConnectionState(
                 bluetoothService!!.connectionState,
@@ -816,12 +832,18 @@ class MainActivity : AppCompatActivity() {
     public override fun onPause() {
         super.onPause()
         isPaused = true
+        com.xtremwheel.euc.utils.ScreenKeeper.onPause()
         com.xtremwheel.euc.theme.ThemeBackgrounds.pause(this)
         try {
             unregisterReceiver(mMainViewBroadcastReceiver)
         } catch (e: Exception) {
             Timber.e(e)
         }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        com.xtremwheel.euc.utils.ScreenKeeper.onTouch(this)
     }
 
     override fun onStart() {
@@ -833,6 +855,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        // Appli en arrière-plan : fin de l'écoute « appli ouverte » (la session roue continue).
+        com.xtremwheel.euc.voice.VoiceCommands.setAppVisible(this, false)
+        com.xtremwheel.euc.voice.VoiceWelcome.onAppStopped(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             togglePipView(show = false)
         }
@@ -934,7 +959,36 @@ class MainActivity : AppCompatActivity() {
         // Les icônes des entrées du menu ⋮ (dont la carte) sont affichées.
         (menu as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true)
         styleLiveMapMenuItem()
+        setupVoiceButton()
         return true
+    }
+
+    /**
+     * Bouton micro : appui court = une phrase (écoute ponctuelle) ; appui long = active / coupe
+     * l'écoute permanente (roue connectée ou non). Roue connectée ou non.
+     */
+    private fun setupVoiceButton() {
+        val button = mMenu?.findItem(R.id.miVoice)?.actionView ?: return
+        button.setOnClickListener {
+            Alarms.vibrate(this, longArrayOf(0, 30, 40))
+            com.xtremwheel.euc.voice.VoiceCommands.listenOnce(this)
+        }
+        button.setOnLongClickListener {
+            com.xtremwheel.euc.voice.VoiceCommands.toggleContinuous(this)
+            styleVoiceButton()
+            true
+        }
+        styleVoiceButton()
+    }
+
+    /** Micro coloré (accent du thème) si l'écoute permanente est active, blanc sinon. */
+    private fun styleVoiceButton() {
+        val button = mMenu?.findItem(R.id.miVoice)?.actionView as? android.widget.ImageButton ?: return
+        val on = appConfig.voiceContinuous
+        val color = if (on) com.xtremwheel.euc.map.MapTheme.colors().accent else android.graphics.Color.WHITE
+        button.imageTintList = android.content.res.ColorStateList.valueOf(color)
+        button.contentDescription = getString(R.string.voice_mic_button) +
+            if (on) " — " + getString(R.string.voice_continuous_on) else ""
     }
 
     /** Entrée « Carte en direct » du menu ⋮ aux couleurs du thème actif (icône + texte). */
@@ -954,6 +1008,11 @@ class MainActivity : AppCompatActivity() {
         return when (item.itemId) {
             R.id.miSearch -> {
                 startScanActivity()
+                true
+            }
+            R.id.miVoice -> {
+                // Parler à l'assistant : écoute ponctuelle, roue connectée ou non.
+                com.xtremwheel.euc.voice.VoiceCommands.listenOnce(this)
                 true
             }
             R.id.miWheel -> {
@@ -1051,6 +1110,8 @@ class MainActivity : AppCompatActivity() {
                 })
 
             checkClockVisible()
+            setMenuIconStates() // bouton micro affiché ou non selon le réglage
+            com.xtremwheel.euc.utils.ScreenKeeper.update(this) // réglage « Écran allumé »
         }
     }
 
@@ -1217,6 +1278,11 @@ class MainActivity : AppCompatActivity() {
         } else if (requestCode == com.xtremwheel.euc.voice.VoiceCommands.PERMISSION_REQUEST_CODE) {
             // Micro autorisé depuis un geste « Écoute vocale » : l'écoute permanente peut démarrer.
             com.xtremwheel.euc.voice.VoiceCommands.sync(this, fromForeground = true)
+            // Appui long sur le micro : écoute permanente confirmée, ou annulée si refus.
+            com.xtremwheel.euc.voice.VoiceCommands.onPermissionResult(
+                this, grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            )
+            styleVoiceButton()
         }
     }
     // endregion

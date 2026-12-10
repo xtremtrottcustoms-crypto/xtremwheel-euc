@@ -29,6 +29,13 @@ object RangeLearner : KoinComponent {
 
     /** Une minute de roulage de plus : mémorise la consommation si la sortie est assez longue. */
     fun onRidingMinute() {
+        // Conversation : records personnels et remarques spontanées (option), indépendant de la
+        // mémorisation de la consommation ci-dessous.
+        try {
+            getKoin().getOrNull<Context>()?.let { VoiceChatSession.onRidingMinute(it) }
+        } catch (e: Exception) {
+            Timber.w(e, "[chat] minute de roulage")
+        }
         try {
             val wd = WheelData.getInstance() ?: return
             val mac = wd.mac.orEmpty()

@@ -1002,6 +1002,7 @@ private fun begode(appConfig: AppConfig = koinInject()) {
             appConfig.gwInMiles = it
             adapter.setMilesMode(it)
         }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
         sliderPref(
             name = stringResource(R.string.max_speed_title),
             desc = stringResource(R.string.tilt_back_description),
@@ -1011,6 +1012,11 @@ private fun begode(appConfig: AppConfig = koinInject()) {
             unit = speedUnit,
             visualMultiple = speedMultipier,
         ) {
+            // Begode : la vitesse max n'est prise qu'à l'arrêt (roue en mouvement : commande ignorée).
+            if (kotlin.math.abs(WheelData.getInstance()?.speedDouble ?: 0.0) >= SpeedLimiter.STOP_KMH) {
+                android.widget.Toast.makeText(ctx, R.string.limiter_manual_stop_needed, android.widget.Toast.LENGTH_LONG).show()
+                return@sliderPref
+            }
             appConfig.wheelMaxSpeed = it.toInt()
             SpeedLimiter.onManualChange()
             adapter.updateMaxSpeed(it.toInt())

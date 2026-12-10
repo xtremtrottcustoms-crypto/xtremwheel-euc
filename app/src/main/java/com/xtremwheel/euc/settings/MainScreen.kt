@@ -30,6 +30,8 @@ import com.xtremwheel.euc.R
 
 enum class SettingsScreenEnum(@StringRes val title: Int) {
     Start(title = R.string.settings_title),
+    Display(title = R.string.display_settings_title),
+    Voice(title = R.string.voice_settings_title),
     Application(title = R.string.speed_settings_title),
     Log(title = R.string.logs_settings_title),
     Alarm(title = R.string.alarm_settings_title),
@@ -134,6 +136,12 @@ fun mainScreen(
                 startScreen(
                     onSelect = { navController.navigate(it) }
                 )
+            }
+            composable(route = SettingsScreenEnum.Display.name) {
+                displayScreen()
+            }
+            composable(route = SettingsScreenEnum.Voice.name) {
+                voiceScreen()
             }
             composable(route = SettingsScreenEnum.Application.name) {
                 applicationScreen()

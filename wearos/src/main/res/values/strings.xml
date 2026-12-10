@@ -13,4 +13,15 @@
     <string name="trace_cleared">Trace effacée</string>
     <string name="voice_prompt">Commande ou question ?</string>
     <string name="voice_nothing_heard">Rien entendu</string>
+    <!-- Titres des pages de données -->
+    <string name="page_pwm">PWM</string>
+    <string name="page_temperature">Température</string>
+    <string name="page_current">Courant</string>
+    <string name="page_voltage">Tension</string>
+    <string name="page_power">Puissance</string>
+    <string name="page_distance">Distance</string>
+    <!-- Alertes de la roue -->
+    <string name="alarm_temperature">Alerte température</string>
+    <string name="alarm_current">Alerte courant</string>
+    <string name="alarm_speed">Alerte vitesse</string>
 </resources>

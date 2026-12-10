@@ -26,12 +26,13 @@ fun watchScreen(appConfig: AppConfig = koinInject()) {
             ) {
                 context.startActivity(android.content.Intent(context, com.xtremwheel.euc.companion.WearAppActivity::class.java))
             }
+            // Lancement automatique, appli active poignet baissé, écoute et voix de la montre.
+            watchWearPrefs(appConfig)
             multiList(
                 name = stringResource(R.string.wearos_pages_title),
                 desc = stringResource(R.string.wearos_pages_description),
                 entries = WearPage.values().associate { it.name to wearPageLabel(context, it) },
                 defaultKeys = appConfig.wearOsPages.map { it.name },
-                showDiv = false,
             ) { list ->
                 // Aucune page cochée : on garde au moins le compteur.
                 val set = EnumSet.noneOf(WearPage::class.java)

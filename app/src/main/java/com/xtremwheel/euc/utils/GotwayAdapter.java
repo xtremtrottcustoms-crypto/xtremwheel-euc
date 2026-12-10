@@ -725,6 +725,32 @@ public class GotwayAdapter extends BaseAdapter {
         }
     }
 
+    /**
+     * Même séquence que {@link #updateMaxSpeed(int)}, un caractère toutes les 300 ms (Xtremwheel EUC) :
+     * second essai du bridage quand la roue n'a pas pris la valeur envoyée à 100 ms d'écart.
+     */
+    public void updateMaxSpeedSlow(final int maxSpeed) {
+        lock_Changes = 8;
+        final Handler h = new Handler(android.os.Looper.getMainLooper());
+        final byte[][] seq;
+        if (maxSpeed != 0) {
+            seq = new byte[][]{
+                    "b".getBytes(), "W".getBytes(), "Y".getBytes(),
+                    new byte[]{(byte) ((maxSpeed / 10) + 0x30)},
+                    new byte[]{(byte) ((maxSpeed % 10) + 0x30)},
+                    "b".getBytes(), "b".getBytes()};
+        } else {
+            seq = new byte[][]{"b".getBytes(), "\"".getBytes(), "b".getBytes(), "b".getBytes()};
+        }
+        for (int i = 0; i < seq.length; i++) {
+            final byte[] cmd = seq[i];
+            h.postDelayed(() -> {
+                WheelData wd = WheelData.getInstance();
+                if (wd != null) wd.bluetoothCmd(cmd);
+            }, 300L * i);
+        }
+    }
+
     static class gotwayUnpacker {
 
         enum UnpackerState {

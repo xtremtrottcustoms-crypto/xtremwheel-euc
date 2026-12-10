@@ -44,6 +44,27 @@ class Constants {
         const val wearOsVoiceAckMessage = "voice_ack"
         const val wearOsVoiceUnavailableMessage = "voice_unavailable"
         const val wearOsVoiceTextPrefix = "voice_text|"
+        // Micro direct / écoute continue / haut-parleur de la montre (app montre ≥ 1.0.8).
+        /** Montre → téléphone : "voice_caps|écoute directe 0/1|haut-parleur 0/1|micro autorisé 0/1". */
+        const val wearOsVoiceCapsPrefix = "voice_caps|"
+        /** Montre → téléphone : appli montre fermée / en veille (plus d'écoute ni de haut-parleur). */
+        const val wearOsVoiceClosedMessage = "voice_closed"
+        /** Téléphone → montre : démarrer / arrêter l'écoute en boucle. */
+        const val wearOsVoiceLoopOnMessage = "voice_loop_on"
+        const val wearOsVoiceLoopOffMessage = "voice_loop_off"
+        /** Montre → téléphone : phrase entendue en écoute continue (traitée sans message d'échec). */
+        const val wearOsVoiceLoopTextPrefix = "voice_loop_text|"
+        /** Montre → téléphone : écoute continue impossible ("unavailable", "permission", "error"). */
+        const val wearOsVoiceLoopFailPrefix = "voice_loop_fail|"
+        /** Montre ≥ 1.0.10 : code d'erreur de la reconnaissance (« voice_err|13 »), pour le diagnostic. */
+        const val wearOsVoiceErrorPrefix = "voice_err|"
+        /** Montre ≥ 1.0.11 : appli active poignet baissé (mode toujours affiché), réglage du téléphone. */
+        const val wearOsKeepActiveData = "keep_active"
+        /** Canal téléphone → montre : son WAV d'une phrase à jouer sur le haut-parleur de la montre. */
+        const val wearOsSpeakPath = "/xw_speak"
+        /** Montre → téléphone : phrase jouée (ou abandonnée). Téléphone → montre : couper la phrase. */
+        const val wearOsSpeakDoneMessage = "speak_done"
+        const val wearOsSpeakStopMessage = "speak_stop"
 
         // wearOs dataSet keys
         const val wearOsSpeedData = "speed"
@@ -71,6 +92,13 @@ class Constants {
         /** Liste complète des pages (apps montre ≥ 1.0.3, dont l'écran Trace). */
         const val wearOsPagesV2Data = "pages_v2"
         const val wearOsThemeData = "theme"
+        /**
+         * Style du compteur choisi sur le téléphone (0 rond, 1 digital, 2 double anneau, 3 LED :
+         * valeurs de GaugeStyle, ne pas les changer). Absent pour un ancien téléphone → rond.
+         */
+        const val wearOsGaugeStyleData = "gauge_style"
+        /** Méthode d'écoute de la montre : "auto", "direct" ou "google". */
+        const val wearOsVoiceModeData = "voice_mode"
         const val wearOsAlarmFactor1Data = "alarm_factor1"
         const val wearOsAlarmFactor2Data = "alarm_factor2"
     }

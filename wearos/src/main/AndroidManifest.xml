@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Mise à jour de l'app montre envoyée par le téléphone (installateur système). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-feature android:name="android.hardware.type.watch" />
@@ -12,9 +13,15 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <!-- Saisie vocale (micro de la montre pour l'assistant du téléphone). -->
+    <!-- Écoute directe et continue sans l'écran Google (app montre 1.0.8, demandé à la 1re écoute). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 

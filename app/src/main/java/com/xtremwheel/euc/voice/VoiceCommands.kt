@@ -91,7 +91,7 @@ object VoiceCommands : KoinComponent {
         val context = appContext
         Timber.i("Écoute vocale : pas de réponse du moteur, relance")
         destroyRecognizer()
-        if (context != null && once && !handledUtterance) {
+        if (context != null && once && !handledUtterance && !followUpListening) {
             toast(context, context.getString(R.string.voice_no_command))
         }
         if (context != null) finishUtterance(quickRestartDelay(context)) else stopListening()
@@ -135,7 +135,7 @@ object VoiceCommands : KoinComponent {
             return fail(context, R.string.voice_permission_needed)
         }
         if (!isAvailable(context)) return fail(context, R.string.voice_unavailable)
-        if (continuous) {
+        if (continuous && !watchLoop) {
             // L'écoute permanente tourne déjà : la prochaine phrase est traitée comme ponctuelle
             // (réponses audibles même si la voix est coupée en écoute permanente).
             main.post { speakWindowUntil = SystemClock.elapsedRealtime() + SPEAK_WINDOW_MS }
@@ -145,6 +145,9 @@ object VoiceCommands : KoinComponent {
         }
         appContext = context.applicationContext
         main.post {
+            main.removeCallbacks(followUpRunnable)
+            followUps = 0
+            followUpListening = false
             once = true
             Alarms.vibrate(context, longArrayOf(0, 20))
             toast(context, context.getString(R.string.voice_listening))
@@ -158,10 +161,33 @@ object VoiceCommands : KoinComponent {
      * réponses audibles. L'écoute permanente éventuelle continue. [done] reçoit vrai si une
      * commande ou une question a été reconnue.
      */
-    fun handleExternal(context: Context, hypotheses: List<String>, done: (Boolean) -> Unit = {}) {
+    fun handleExternal(
+        context: Context,
+        hypotheses: List<String>,
+        fromLoop: Boolean = false,
+        done: (Boolean) -> Unit = {},
+    ) {
         main.post {
             appContext = context.applicationContext
             if (hypotheses.isEmpty()) { done(false); return@post }
+            if (fromLoop) {
+                // Écoute continue par la montre : comme l'écoute permanente du téléphone (pas de
+                // message d'échec, voix coupée selon l'option) ; ce qui a été entendu pendant que
+                // l'assistant parlait est ignoré (le micro de la montre l'entend aussi).
+                if (VoiceSpeaker.heardItself()) { done(false); return@post }
+                val savedHandled = handledUtterance
+                handledUtterance = false
+                val bundle = Bundle().apply {
+                    putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, ArrayList(hypotheses))
+                }
+                val savedOnce = once
+                once = false
+                val ok = handle(bundle, true)
+                once = savedOnce
+                handledUtterance = savedHandled
+                done(ok)
+                return@post
+            }
             speakWindowUntil = SystemClock.elapsedRealtime() + SPEAK_WINDOW_MS
             val savedHandled = handledUtterance
             handledUtterance = false
@@ -188,6 +214,13 @@ object VoiceCommands : KoinComponent {
             once = false
             errorStreak = 0
             preferOffline = true
+            // Micro réglé sur la montre et montre prête : c'est elle qui écoute en boucle.
+            if (com.xtremwheel.euc.companion.WatchLink.canLoop()) {
+                watchLoop = true
+                com.xtremwheel.euc.companion.WatchLink.startLoop()
+                return@post
+            }
+            com.xtremwheel.euc.companion.WatchLink.loopRefusal()?.let { announceWatchFallback(it) }
             if (!listening) startListening()
         }
     }
@@ -196,8 +229,67 @@ object VoiceCommands : KoinComponent {
     fun stopContinuous() {
         main.post {
             continuous = false
+            if (watchLoop) {
+                watchLoop = false
+                com.xtremwheel.euc.companion.WatchLink.stopLoop()
+            }
             stopListening()
         }
+    }
+
+    // ---------------------------------------------------------------- écoute continue par la montre
+
+    /** L'écoute permanente passe par le micro de la montre (le téléphone n'écoute pas). */
+    @Volatile
+    var watchLoop = false
+        private set
+    private var lastFallbackReason: String? = null
+
+    /**
+     * La montre a changé d'état (ouverte, fermée, capacités, échec, déconnexion) : l'écoute
+     * permanente passe sur la montre ou revient sur le téléphone, sans trou d'écoute.
+     */
+    fun onWatchStateChanged(context: Context) {
+        main.post {
+            appContext = context.applicationContext
+            if (!continuous) return@post
+            val can = com.xtremwheel.euc.companion.WatchLink.canLoop()
+            if (can && !watchLoop) {
+                Timber.i("[voice] écoute continue : micro de la montre")
+                main.removeCallbacks(restartRunnable)
+                main.removeCallbacks(watchdog)
+                listening = false
+                destroyRecognizer()
+                AudioRoute.release("listen")
+                watchLoop = true
+                lastFallbackReason = null
+                com.xtremwheel.euc.companion.WatchLink.startLoop()
+            } else if (!can && watchLoop) {
+                Timber.i("[voice] écoute continue : retour au micro du téléphone")
+                watchLoop = false
+                com.xtremwheel.euc.companion.WatchLink.loopRefusal()?.let { announceWatchFallback(it) }
+                if (!listening) startListening()
+            } else if (!can) {
+                com.xtremwheel.euc.companion.WatchLink.loopRefusal()?.let { announceWatchFallback(it) }
+            }
+        }
+    }
+
+    /** Message (une fois par raison) : pourquoi le téléphone écoute à la place de la montre. */
+    private fun announceWatchFallback(reason: String) {
+        if (reason == lastFallbackReason) return
+        lastFallbackReason = reason
+        val context = appContext ?: return
+        val res = when (reason) {
+            "closed" -> R.string.watch_loop_closed
+            "unavailable" -> R.string.watch_loop_unavailable
+            "permission" -> R.string.watch_loop_permission
+            "disconnected" -> R.string.watch_loop_disconnected
+            else -> R.string.watch_loop_error
+        }
+        val code = com.xtremwheel.euc.companion.WatchLink.errorCode(reason)
+        Timber.i("[voice] écoute montre refusée : %s", reason)
+        toast(context, context.getString(res) + if (code != null) " (code $code)" else "")
     }
 
     /**
@@ -206,7 +298,95 @@ object VoiceCommands : KoinComponent {
      */
     fun continuousWanted(context: Context): Boolean =
         appConfig.voiceContinuous && hasPermission(context) && isAvailable(context) &&
-                WheelData.getInstance()?.isConnected == true
+                (WheelData.getInstance()?.isConnected == true ||
+                        (appVisible && appConfig.voiceContinuousAppOpen))
+
+    /** Bascule demandée par un appui long, en attente de l'accord micro. */
+    private var pendingToggle = false
+
+    /**
+     * Appui long sur le bouton micro : active ou coupe l'écoute permanente, roue connectée ou non.
+     * Coche / décoche les deux réglages (« Écoute permanente pendant la session » et « Aussi appli
+     * ouverte, sans roue ») : l'écran des paramètres affiche le même état.
+     * @return le nouvel état.
+     */
+    fun toggleContinuous(context: Context): Boolean {
+        val on = !appConfig.voiceContinuous
+        appConfig.voiceContinuous = on
+        appConfig.voiceContinuousAppOpen = on
+        Timber.i("Écoute permanente %s (appui long micro)", if (on) "activée" else "coupée")
+        if (on && !hasPermission(context)) {
+            val activity = context.findActivity()
+            if (activity != null) {
+                pendingToggle = true
+                ActivityCompat.requestPermissions(
+                    activity, arrayOf(Manifest.permission.RECORD_AUDIO), PERMISSION_REQUEST_CODE
+                )
+            } else {
+                onPermissionResult(context, false)
+            }
+            return appConfig.voiceContinuous
+        }
+        if (on && !isAvailable(context)) toast(context, context.getString(R.string.voice_unavailable))
+        if (!on) main.post { cancelFollowUp() }
+        sync(context, fromForeground = true)
+        confirmContinuous(context, on)
+        return on
+    }
+
+    /**
+     * Réponse à la demande d'autorisation micro (MainActivity). Refus après un appui long :
+     * les réglages repassent sur « coupée ».
+     */
+    fun onPermissionResult(context: Context, granted: Boolean) {
+        if (!pendingToggle && granted) return
+        val wasToggle = pendingToggle
+        pendingToggle = false
+        if (!wasToggle) return
+        if (granted) {
+            sync(context, fromForeground = true)
+            confirmContinuous(context, true)
+        } else {
+            appConfig.voiceContinuous = false
+            appConfig.voiceContinuousAppOpen = false
+            toast(context, context.getString(R.string.voice_permission_needed))
+        }
+    }
+
+    /** Vibration + phrase courte (message à l'écran si téléphone silencieux ou voix coupée). */
+    private fun confirmContinuous(context: Context, on: Boolean) {
+        Alarms.vibrate(context, if (on) longArrayOf(0, 40, 60, 40) else longArrayOf(0, 60))
+        val text = context.getString(if (on) R.string.voice_continuous_on else R.string.voice_continuous_off)
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val silent = audio != null && audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
+        val speak = !silent && try {
+            appConfig.ttsEnabled
+        } catch (_: Exception) {
+            false
+        }
+        if (!speak) {
+            toast(context, text)
+            return
+        }
+        // À la coupure, le service d'écoute libère la voix en s'arrêtant : on parle juste après.
+        main.postDelayed({ VoiceSpeaker.say(context, text, true) }, if (on) 0L else 700L)
+    }
+
+    /** Appli à l'écran (MainActivity démarrée) : option « Aussi appli ouverte, sans roue ». */
+    @Volatile
+    var appVisible = false
+        private set
+
+    /** Appelé par MainActivity (onResume / onStop) : démarre ou arrête l'écoute « appli ouverte ». */
+    fun setAppVisible(context: Context, visible: Boolean) {
+        appVisible = visible
+        if (!visible) main.post { cancelFollowUp() }
+        try {
+            sync(context, fromForeground = visible)
+        } catch (e: Exception) {
+            Timber.w(e, "Écoute vocale : synchro impossible")
+        }
+    }
 
     /**
      * Démarre ou arrête le service d'écoute permanente selon l'état actuel.
@@ -246,6 +426,8 @@ object VoiceCommands : KoinComponent {
         main.removeCallbacks(restartRunnable)
         val context = appContext ?: return
         if (!once && !continuous) return
+        // Écoute continue confiée à la montre : le micro du téléphone reste fermé.
+        if (!once && watchLoop) return
         if (!hasPermission(context)) {
             fail(context, R.string.voice_permission_needed)
             continuous = false
@@ -294,6 +476,7 @@ object VoiceCommands : KoinComponent {
         main.removeCallbacks(watchdog)
         listening = false
         once = false
+        followUpListening = false
         destroyRecognizer()
         AudioRoute.release("listen")
     }
@@ -359,14 +542,18 @@ object VoiceCommands : KoinComponent {
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onPartialResults(partialResults: Bundle?) {
+            // Le micro a entendu l'assistant lui-même (remarque, message d'ouverture) : ignoré.
+            if (VoiceSpeaker.heardItself()) return
             handle(partialResults, final = false)
         }
 
         override fun onResults(results: Bundle?) {
             val context = appContext ?: return
-            val found = handle(results, final = true)
+            val self = VoiceSpeaker.heardItself()
+            val found = if (self) false else handle(results, final = true)
             errorStreak = 0
-            if (once && !found && !handledUtterance) {
+            if (self) handledUtterance = true
+            if (once && !found && !handledUtterance && !followUpListening) {
                 toast(context, context.getString(R.string.voice_no_command))
             }
             finishUtterance(quickRestartDelay(context))
@@ -379,7 +566,7 @@ object VoiceCommands : KoinComponent {
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     // Silence ou rien compris : normal en écoute permanente.
-                    if (once && !handledUtterance) toast(context, context.getString(R.string.voice_no_command))
+                    if (once && !handledUtterance && !followUpListening) toast(context, context.getString(R.string.voice_no_command))
                     finishUtterance(quickRestartDelay(context))
                 }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
@@ -441,6 +628,11 @@ object VoiceCommands : KoinComponent {
             false
         }
         val query = if (final && questions) VoiceQueries.match(hypotheses) else null
+        // Conversation (VoiceChat) : uniquement si l'on s'adresse à l'assistant (son nom, geste
+        // d'écoute ou fenêtre de conversation ouverte) ; sinon null et rien ne change.
+        val chatTurn = if (final) VoiceChatSession.turn(hypotheses, once) else null
+        // Opinions et ressentis (« que penses-tu de ma vitesse », « j'ai froid ») passent avant les questions.
+        if (chatTurn != null && VoiceChat.hasPriority(chatTurn.parsed.words) && chat(chatTurn)) return true
         if (query == VoiceQueries.Query.LIMITER_STATE) {
             handledUtterance = true
             ask(query)
@@ -464,7 +656,83 @@ object VoiceCommands : KoinComponent {
             if (once) stopListening()
             return true
         }
+        // Ni commande ni question : conversation (salut, ça va, blague…) si on parle à l'assistant.
+        if (chatTurn != null && chat(chatTurn)) return true
         return false
+    }
+
+    /**
+     * Répond à un tour de conversation (toujours audible : on s'est adressé à l'assistant).
+     * @return faux si la phrase n'est pas de la conversation (rien n'est dit).
+     */
+    private fun chat(turn: VoiceChatSession.Turn): Boolean {
+        val context = appContext ?: return false
+        val text = try {
+            VoiceChatSession.answer(context, turn)
+        } catch (e: Exception) {
+            Timber.w(e, "[chat] réponse impossible")
+            null
+        } ?: return false
+        handledUtterance = true
+        speakWindowUntil = 0L
+        // Micro relâché avant de parler (même raison que pour les questions).
+        listening = false
+        destroyRecognizer()
+        VoiceSpeaker.say(context, text, true)
+        if (once) {
+            stopListening()
+            // Conversation lancée par le micro / un geste : on réécoute après la réponse pour enchaîner.
+            if (!continuous) scheduleFollowUp()
+        }
+        return true
+    }
+
+    // ---------------------------------------------------------------- enchaînement de conversation
+
+    /** Réécoutes d'affilée au plus (sécurité) ; la chaîne s'arrête aussi au premier silence. */
+    private const val MAX_FOLLOW_UPS = 6
+    private const val FOLLOW_UP_GIVE_UP_MS = 30_000L
+    private var followUps = 0
+    /** Écoute en cours = réécoute automatique (pas de message « rien compris » si silence). */
+    private var followUpListening = false
+    private var followUpAskedAt = 0L
+
+    private val followUpRunnable: Runnable = object : Runnable {
+        override fun run() {
+            val context = appContext ?: return
+            if (continuous || listening) return
+            if (SystemClock.elapsedRealtime() - followUpAskedAt > FOLLOW_UP_GIVE_UP_MS) return
+            // Attend la fin de la réponse (le micro est fermé pendant qu'il parle).
+            if (VoiceSpeaker.isSpeaking) {
+                main.postDelayed(this, 300L)
+                return
+            }
+            if (!hasPermission(context)) return
+            once = true
+            followUpListening = true
+            Alarms.vibrate(context, longArrayOf(0, 15))
+            startListening()
+        }
+    }
+
+    private fun scheduleFollowUp() {
+        if (followUps >= MAX_FOLLOW_UPS) {
+            followUps = 0
+            return
+        }
+        followUps++
+        followUpAskedAt = SystemClock.elapsedRealtime()
+        main.removeCallbacks(followUpRunnable)
+        main.postDelayed(followUpRunnable, 400L)
+    }
+
+    private fun cancelFollowUp() {
+        main.removeCallbacks(followUpRunnable)
+        followUps = 0
+        if (followUpListening) {
+            followUpListening = false
+            if (!continuous) stopListening()
+        }
     }
 
     /** Répond à une question (voix ou message selon les réglages). */
@@ -487,6 +755,8 @@ object VoiceCommands : KoinComponent {
         val audible = once || now < speakWindowUntil || !(continuous && muteContinuous)
         speakWindowUntil = 0L
         val text = VoiceQueries.answer(query, VoiceData.snapshot(context))
+        // Mémorisée pour la conversation (« répète », « c'est bien ? ») ; ne change pas la réponse.
+        try { VoiceChatSession.onQueryAnswered(query, text) } catch (_: Exception) {}
         if (audible) {
             // Micro relâché avant de parler : sinon le téléphone reste en mode « appel »
             // (son faible et grésillant, surtout en Bluetooth) et l'écoute s'entendrait parler.

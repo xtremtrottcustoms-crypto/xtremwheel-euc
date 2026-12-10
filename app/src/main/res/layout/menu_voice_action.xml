@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bouton micro de la barre du haut : appui court = une phrase, appui long = écoute permanente. -->
+<ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/voiceActionButton"
+    android:layout_width="48dp"
+    android:layout_height="48dp"
+    android:background="?attr/selectableItemBackgroundBorderless"
+    android:contentDescription="@string/voice_mic_button"
+    android:scaleType="center"
+    android:src="@drawable/ic_action_mic_white" />

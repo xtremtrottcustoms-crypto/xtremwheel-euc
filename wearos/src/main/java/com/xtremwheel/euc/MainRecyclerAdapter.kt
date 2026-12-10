@@ -24,6 +24,13 @@ class MainRecyclerAdapter(var pages: WearPages, private var wd: WearData): Recyc
             traceView?.theme = value
         }
 
+    /** Style du compteur reçu du téléphone (0 rond, 1 digital, 2 double anneau, 3 LED). */
+    var gaugeStyle: Int = 0
+        set(value) {
+            field = value
+            if (::mainView.isInitialized) mainView.gaugeStyle = value
+        }
+
     /** Écran Trace : demande d'autorisation et retour des gestes (gérés par l'activité). */
     var onTraceRequestPermission: (() -> Unit)? = null
     var onTraceFeedback: ((String) -> Unit)? = null
@@ -31,7 +38,7 @@ class MainRecyclerAdapter(var pages: WearPages, private var wd: WearData): Recyc
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         return if (viewType == TYPE_MAIN) {
             // create mainPage
-            mainView = MainView(parent.context, null, wd).also { it.theme = theme }
+            mainView = MainView(parent.context, null, wd).also { it.theme = theme; it.gaugeStyle = gaugeStyle }
             ViewHolder(mainView)
         } else if (viewType == TYPE_TRACE) {
             val view = TraceView(parent.context, wd).also {
@@ -102,8 +109,17 @@ class MainRecyclerAdapter(var pages: WearPages, private var wd: WearData): Recyc
 
         fun bind(page: WearPage) {
             this.page = page
-            model = PageViewModel(page.name) // TODO localization
+            model = PageViewModel(itemBinding.root.context.getString(titleRes(page)))
             itemBinding.model = model
+        }
+
+        private fun titleRes(page: WearPage) = when (page) {
+            WearPage.PWM -> R.string.page_pwm
+            WearPage.Temperature -> R.string.page_temperature
+            WearPage.Current -> R.string.page_current
+            WearPage.Voltage -> R.string.page_voltage
+            WearPage.Power -> R.string.page_power
+            else -> R.string.page_distance
         }
 
         fun update(wd: WearData) {

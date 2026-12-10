@@ -36,7 +36,8 @@ class XtremwheelApp : Application() {
      * montre soit activé ou non (la montre les relit à son ouverture).
      */
     private val watchPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == getString(R.string.app_theme) || key == com.xtremwheel.euc.shared.Constants.wearPages) pushWatchPages()
+        if (key == getString(R.string.app_theme) || key == getString(R.string.gauge_style) ||
+            key == com.xtremwheel.euc.shared.Constants.wearPages) pushWatchPages()
     }
 
     private fun syncWatchTheme() {

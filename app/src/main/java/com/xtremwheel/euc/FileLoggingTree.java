@@ -22,8 +22,14 @@ public class FileLoggingTree extends Timber.DebugTree {
         SimpleDateFormat fileNameFormat = new SimpleDateFormat("yyyy-MM-dd_HH", Locale.US);
         String fileNameTimeStamp = fileNameFormat.format(new Date());
         fileName = fileNameTimeStamp + ".html";
-        if (fileUtil.prepareFile(fileName)) {
-            fileUtil.writeLine("<style>p { background:lightgray; padding: 2; margin:2 } b { background:lightblue; padding: 2; margin-left: 10 }</style>");
+        // Journal de débogage uniquement : s'il ne peut pas être créé (fichier de l'heure déjà
+        // présent dans Téléchargements après plusieurs relances), l'appli ne doit pas planter.
+        try {
+            if (fileUtil.prepareFile(fileName)) {
+                fileUtil.writeLine("<style>p { background:lightgray; padding: 2; margin:2 } b { background:lightblue; padding: 2; margin-left: 10 }</style>");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 

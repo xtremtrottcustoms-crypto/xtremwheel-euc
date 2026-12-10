@@ -47,6 +47,20 @@ class AppConfig(var context: Context): KoinComponent {
         ).value
         set(value) = setValue(R.string.app_theme, value.toString())
 
+    /** Style du compteur de l'écran principal (valeur de GaugeStyle, 0 = rond d'origine). */
+    var gaugeStyleInt: Int
+        get() = com.xtremwheel.euc.utils.GaugeStyle.fromInt(
+            getValue(R.string.gauge_style, "0").toIntOrNull() ?: 0
+        ).value
+        set(value) = setValue(R.string.gauge_style, value.toString())
+
+    /** Style des cadres des blocs et de la barre du haut (valeur de FrameStyle, 0 = néon d'origine). */
+    var frameStyleInt: Int
+        get() = com.xtremwheel.euc.utils.FrameStyle.fromInt(
+            getValue(R.string.frame_style, "0").toIntOrNull() ?: 0
+        ).value
+        set(value) = setValue(R.string.frame_style, value.toString())
+
     /** Thème choisi (l'ancienne valeur AJDM retombe sur le thème d'origine). */
     val appThemeEnum: ThemeEnum
         get() = ThemeEnum.fromInt(appThemeInt)
@@ -182,6 +196,46 @@ class AppConfig(var context: Context): KoinComponent {
         get() = getValue("voice_continuous", false)
         set(value) = setValue("voice_continuous", value)
 
+    /** Écoute permanente aussi quand l'appli est à l'écran, même sans roue connectée. */
+    var voiceContinuousAppOpen: Boolean
+        get() = getValue("voice_continuous_app_open", false)
+        set(value) = setValue("voice_continuous_app_open", value)
+
+    /** Bouton micro dans la barre du haut (écoute ponctuelle, roue connectée ou non). */
+    var voiceMicButton: Boolean
+        get() = getValue("voice_mic_button", true)
+        set(value) = setValue("voice_mic_button", value)
+
+    /** Écoute de la montre : "auto" (directe si possible, sinon écran Google), "direct", "google". */
+    var voiceWatchMode: String
+        get() = getValue("voice_watch_mode", "auto")
+        set(value) = setValue("voice_watch_mode", value)
+
+    /** Voix de l'assistant sur : "phone" (défaut), "watch" (haut-parleur de la montre), "auto". */
+    var voiceOutput: String
+        get() = getValue("voice_output", "phone")
+        set(value) = setValue("voice_output", value)
+
+    /** Appli montre active poignet baissé (affichage économe, écoute et voix continuent). */
+    var wearKeepActive: Boolean
+        get() = getValue("wear_keep_active", true)
+        set(value) = setValue("wear_keep_active", value)
+
+    /** Écran allumé : "system", "session", "always", "5", "10", "30" (voir ScreenKeeper). */
+    var screenKeepOn: String
+        get() = getValue("screen_keep_on", "system")
+        set(value) = setValue("screen_keep_on", value)
+
+    /** L'appli s'affiche par-dessus l'écran de verrouillage. */
+    var showWhenLocked: Boolean
+        get() = getValue("show_when_locked", false)
+        set(value) = setValue("show_when_locked", value)
+
+    /** Message vocal à l'ouverture de l'appli. */
+    var voiceWelcome: Boolean
+        get() = getValue("voice_welcome", true)
+        set(value) = setValue("voice_welcome", value)
+
     var voiceKeywordsLimiter: String
         get() = getValue("voice_keywords_limiter", "bride, brider, bridage, débride, débrider")
         set(value) = setValue("voice_keywords_limiter", value)
@@ -199,6 +253,31 @@ class AppConfig(var context: Context): KoinComponent {
         get() = getValue("voice_queries_enabled", true)
         set(value) = setValue("voice_queries_enabled", value)
 
+    // Conversation avec l'assistant (voice/VoiceChat.kt), ajoutée aux commandes et questions.
+    var voiceChatEnabled: Boolean
+        get() = getValue("voice_chat_enabled", true)
+        set(value) = setValue("voice_chat_enabled", value)
+
+    /** Nom auquel l'assistant répond (« Salut X »). */
+    var voiceAssistantName: String
+        get() = getValue("voice_assistant_name", "X")
+        set(value) = setValue("voice_assistant_name", value)
+
+    /** Prénom du rider, utilisé par l'assistant (vide = pas de prénom). */
+    var voiceRiderName: String
+        get() = getValue("voice_rider_name", "")
+        set(value) = setValue("voice_rider_name", value)
+
+    /** Ton de l'assistant : auto (s'adapte au langage du rider), pote (familier) ou sobre (court). */
+    var voiceChatTone: String
+        get() = getValue("voice_chat_tone", "auto")
+        set(value) = setValue("voice_chat_tone", value)
+
+    /** Remarques spontanées (départ, record, 10 km, pause, batterie). Désactivé par défaut. */
+    var voiceChatProactive: Boolean
+        get() = getValue("voice_chat_proactive", false)
+        set(value) = setValue("voice_chat_proactive", value)
+
     var ttsEnabled: Boolean
         get() = getValue("tts_enabled", true)
         set(value) = setValue("tts_enabled", value)
@@ -207,6 +286,16 @@ class AppConfig(var context: Context): KoinComponent {
     var ttsSpeechRate: Float
         get() = getValue("tts_speech_rate", 1.0f)
         set(value) = setValue("tts_speech_rate", value)
+
+    /** Voix choisie (nom technique Android) ; "" = automatique (meilleure voix française locale). */
+    var ttsVoice: String
+        get() = getValue("tts_voice", "")
+        set(value) = setValue("tts_voice", value)
+
+    /** Hauteur de la voix (0,5 grave à 1,6 aiguë ; 1 = normale). */
+    var ttsPitch: Float
+        get() = getValue("tts_pitch", 1.0f)
+        set(value) = setValue("tts_pitch", value)
 
     /** Volume propre aux réponses vocales, en % du volume « guidage » du téléphone. */
     var ttsVolume: Float
@@ -226,7 +315,10 @@ class AppConfig(var context: Context): KoinComponent {
         get() = getValue("audio_output", "auto")
         set(value) = setValue("audio_output", value)
 
-    /** Micro de l'assistant : "auto" (intercom, sinon montre pour ses gestes), "watch" ou "phone". */
+    /**
+     * Micro de l'assistant : "auto" (écouteurs / intercom, sinon montre pour ses gestes), "watch",
+     * "phone" ou "headset" (écouteurs / intercom toujours, téléphone s'ils sont débranchés).
+     */
     var voiceMic: String
         get() = getValue("voice_mic", "auto")
         set(value) = setValue("voice_mic", value)
